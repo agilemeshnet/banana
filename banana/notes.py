@@ -221,8 +221,18 @@ def remember(client, text, when, title=None, kind="fact", precision=None, topics
     if topics:
         client.run(Q_TOPICS, {"id": note["id"], "topics": topics, "scope": config.SCOPE,
                               "agent": config.AGENT})
+    link_landmarks(client, note["id"])
     return {"id": note["id"], "title": note["props"]["title"], "version": 1, "embedded": embedded,
             "topics": topics, "ts": note["props"]["ts"], "precision": note["props"]["ts_precision"]}
+
+
+def link_landmarks(client, note_id: str) -> None:
+    """Link a fresh note to the landmarks it names. Never in the way of the note itself."""
+    try:
+        from . import times
+        times.link_note(client, note_id)
+    except Exception:
+        pass
 
 
 def find(client, note_id: str) -> dict:
@@ -256,6 +266,7 @@ def supersede(client, old_id, text, when, title=None, kind=None, precision=None,
     if topics:
         client.run(Q_TOPICS, {"id": note["id"], "topics": topics, "scope": config.SCOPE,
                               "agent": config.AGENT})
+    link_landmarks(client, note["id"])
     return {"id": note["id"], "old": old["id"], "title": note["props"]["title"],
             "version": note["props"]["version"], "embedded": embedded, "topics": topics,
             "ts": note["props"]["ts"], "precision": note["props"]["ts_precision"]}

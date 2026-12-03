@@ -4,11 +4,15 @@
 # It puts everything in one runtime folder (BANANA_RUNTIME, default ~/.banana):
 #   java/     Java 21 (Eclipse Temurin), a plain download
 #   neo4j/    Neo4j Community, a plain download, listening on this computer only
-#   venv/     a Python environment holding the Neo4j driver
+#   venv/     a Python environment holding the Neo4j driver, and the 4D layer when it can be had
+#   vendor/   the Vista mint code (one file, fetched at a pinned commit)
 #   .env      the settings and the database password (private to you)
 # Run it again at any time: it skips what is already done.
 #
 # Settings you can pass in:  BANANA_RUNTIME, BANANA_BOLT_PORT, BANANA_HTTP_PORT, BANANA_PYTHON
+#   BANANA_4D=off          leave out the optional 4D layer (the recall engine, numpy, scikit-learn)
+#   BANANA_ENGINE_SRC=DIR  install the recall engine from a local copy of its source, not GitHub
+#   BANANA_VISTA_SRC=DIR   take the Vista mint code from a local copy of its source, not GitHub
 set -euo pipefail
 
 NEO4J_VERSION="5.26.19"
@@ -18,6 +22,11 @@ JAVA_FEATURE="21"
 EMBED_MODEL="nomic-embed-text"
 OLLAMA_URL="${BANANA_OLLAMA_URL:-http://127.0.0.1:11434}"
 MIN_FREE_MB=1500
+# The 4D layer's two outside pieces, each pinned to one commit of its public repo (both MIT).
+ENGINE_COMMIT="3ab53ddb7876dce933fb9429ad4ab5985fec0687"
+VISTA_COMMIT="d78a0c8efe85eaf77e1723a71b48ff7aaa82daf4"
+VISTA_RAW="https://raw.githubusercontent.com/agilemeshnet/vista/${VISTA_COMMIT}"
+VISTA_MINT_SHA256="864dcdd4478a5da3aca30e766720cf82adbd6101ee239d05488cb07bac19685a"
 
 REPO="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNTIME="${BANANA_RUNTIME:-$HOME/.banana}"
@@ -184,6 +193,74 @@ fi
 "$RUNTIME/venv/bin/python" -m pip install --quiet --disable-pip-version-check ${PIP_OPTS[@]+"${PIP_OPTS[@]}"} -r "$REPO/requirements.txt" \
   || fail "Could not install the Neo4j driver with pip."
 echo "driver: $("$RUNTIME/venv/bin/python" -c 'import neo4j; print(neo4j.__version__)')"
+
+# ---------------------------------------------------------------- the 4D layer (optional)
+# Richer recall: the recall engine, and the Vista mint code with numpy and scikit-learn. If any
+# part cannot be had, Banana still works: plain recall needs none of it. Nothing here is fatal.
+say_step "The 4D layer (optional)"
+VPY="$RUNTIME/venv/bin/python"
+pip_4d() { "$VPY" -m pip install --quiet --disable-pip-version-check ${PIP_OPTS[@]+"${PIP_OPTS[@]}"} "$@"; }
+FOURD="ok"
+if [ "${BANANA_4D:-on}" = "off" ]; then
+  FOURD="skipped"
+  echo "skipped (BANANA_4D=off). Plain recall is unaffected."
+elif ! "$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
+  FOURD="skipped"
+  cat <<PY_END
+not installed: the recall engine needs Python 3.10 or newer, and this Mac's Python is $("$VPY" -c 'import platform; print(platform.python_version())').
+Plain recall is unaffected. To add the 4D layer later, install a newer Python (python.org has
+one), then start again in a fresh runtime folder with:  BANANA_PYTHON=/path/to/python3 ./install.sh
+PY_END
+else
+  need_space
+  if "$VPY" -c 'import numpy, sklearn' >/dev/null 2>&1; then
+    echo "numpy and scikit-learn: already here"
+  else
+    echo "installing numpy and scikit-learn (about 250 MB unpacked)"
+    grep -v -e '^willow-substrate' -e '^#' "$REPO/requirements-4d.txt" > "$RUNTIME/state/requirements-4d-libs.txt"
+    pip_4d -r "$RUNTIME/state/requirements-4d-libs.txt" || { FOURD="partial"; echo "could not install numpy and scikit-learn."; }
+  fi
+  if [ "$(cat "$RUNTIME/state/engine-commit" 2>/dev/null || true)" = "$ENGINE_COMMIT" ] \
+     && "$VPY" -c 'import willow_substrate.backends.brain' >/dev/null 2>&1; then
+    echo "recall engine: already here (commit ${ENGINE_COMMIT:0:7})"
+  elif [ -n "${BANANA_ENGINE_SRC:-}" ]; then
+    [ -f "$BANANA_ENGINE_SRC/pyproject.toml" ] || fail "BANANA_ENGINE_SRC=$BANANA_ENGINE_SRC holds no pyproject.toml."
+    echo "installing the recall engine from the local copy at $BANANA_ENGINE_SRC"
+    if pip_4d "$BANANA_ENGINE_SRC"; then echo "$ENGINE_COMMIT" > "$RUNTIME/state/engine-commit"
+    else FOURD="partial"; echo "could not install the recall engine from that folder."; fi
+  else
+    echo "installing the recall engine from its public repo (commit ${ENGINE_COMMIT:0:7})"
+    if pip_4d "$(grep '^willow-substrate' "$REPO/requirements-4d.txt")"; then echo "$ENGINE_COMMIT" > "$RUNTIME/state/engine-commit"
+    else FOURD="partial"; echo "could not fetch the recall engine (is git installed, and is that commit published?)."; fi
+  fi
+  MINT="$RUNTIME/vendor/vista/mint_buckets.py"
+  if [ -f "$MINT" ] && [ "$(sha256_of "$MINT")" = "$VISTA_MINT_SHA256" ]; then
+    echo "Vista mint code: already here"
+  else
+    mkdir -p "$RUNTIME/vendor/vista"
+    if [ -n "${BANANA_VISTA_SRC:-}" ]; then
+      cp "$BANANA_VISTA_SRC/mint_buckets.py" "$MINT.part" && cp "$BANANA_VISTA_SRC/LICENSE" "$RUNTIME/vendor/vista/LICENSE" \
+        || fail "BANANA_VISTA_SRC=$BANANA_VISTA_SRC holds no mint_buckets.py and LICENSE."
+    else
+      curl -fsSL -o "$MINT.part" "$VISTA_RAW/mint_buckets.py" && curl -fsSL -o "$RUNTIME/vendor/vista/LICENSE" "$VISTA_RAW/LICENSE" \
+        || { rm -f "$MINT.part"; echo "could not fetch the Vista mint code (is that commit published?)."; }
+    fi
+    if [ -f "$MINT.part" ] && [ "$(sha256_of "$MINT.part")" = "$VISTA_MINT_SHA256" ]; then
+      mv "$MINT.part" "$MINT"
+      echo "Vista mint code: installed and checked against its known checksum (commit ${VISTA_COMMIT:0:7})"
+    else
+      [ ! -f "$MINT.part" ] || echo "the Vista mint code does not match its known checksum, so it was not installed."
+      rm -f "$MINT.part"
+      FOURD="partial"
+    fi
+  fi
+  if [ "$FOURD" = "ok" ]; then
+    echo "the 4D layer is installed"
+  else
+    echo "The 4D layer is not complete. Banana works without it: plain recall and the plain feeder need none of it."
+    echo "Run install.sh again later to try once more; 'banana doctor' shows what is missing."
+  fi
+fi
 
 # ---------------------------------------------------------------- start and schema
 say_step "Starting the database"

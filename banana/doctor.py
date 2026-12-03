@@ -9,7 +9,7 @@ from . import config, db, embed
 
 NEEDED_INDEXES = ["passage_id_unique", "passage_ts", "passage_status", "passage_source_file", "topic_name",
                   "diary_ts", "conversation_turn_turn_id", "session_session_id", "passage_fulltext",
-                  "passage_embedding"]
+                  "passage_embedding", "vista_id", "vista_lattice_id", "engram_name", "landmark_name"]
 
 
 def run() -> int:
@@ -113,6 +113,59 @@ def run() -> int:
         extra = f"; {total['bare']} without an embedding (fix: banana embed)" if total["bare"] else ""
         return not total["bare"], f"meaning search runs; {total['n']} notes in memory{extra}"
 
+    # ---- the 4D layer. It is optional, so a missing part is a note, not a failure, unless
+    # the feeder is set to use it.
+    wants_4d = s["BANANA_FEEDER"].strip().lower() == "4d"
+    missing = False if wants_4d else None
+
+    def engine_4d():
+        if sys.version_info < (3, 10):
+            return missing, (f"not available: the recall engine needs Python 3.10 or newer and this runtime has "
+                             f"{sys.version_info.major}.{sys.version_info.minor}. Plain recall is unaffected. To add it, "
+                             "install a newer Python and run install.sh again with BANANA_PYTHON=/path/to/python3")
+        try:
+            from importlib import metadata
+            from willow_substrate.backends.brain import BrainEventStore  # noqa: F401
+            from willow_substrate.backends.hybrid import HybridRecallBackend  # noqa: F401
+            version = metadata.version("willow-substrate")
+        except Exception as e:
+            return missing, (f"the recall engine (willow-substrate) does not import ({type(e).__name__}: {e}). "
+                             "Plain recall is unaffected. Fix: run install.sh again")
+        return True, f"the recall engine imports (willow-substrate {version}); the meaning arm is Banana's own embedder"
+
+    def vista_4d():
+        from . import vista
+        n, need = vista.count(c), vista.min_notes()
+        try:
+            vista.mint_code()
+            code = "mint code present"
+        except vista.VistaError as e:
+            return None, f"{e}"        # recall works without Vista: notes are simply not grouped
+        cur = vista.current(c)
+        if cur:
+            return True, f"{code}; lattice present: {cur['blobs']} blobs over {cur['notes']} notes ({n} notes now)"
+        if n < need:
+            return None, f"{code}; no lattice yet, as expected: {n} notes so far and a lattice needs about {need}"
+        return None, f"{code}; no lattice yet, and there are {n} notes, enough to mint one: banana vista mint"
+
+    def engrams_4d():
+        from . import engram, times
+        k = engram.counts(c)
+        marks = len(times.landmarks(c))
+        if not k["total"]:
+            return None, (f"no engrams yet (they are composed by hand when a discussion settles); "
+                          f"{marks} landmark{'' if marks == 1 else 's'}")
+        return True, (f"{k['heads']} working answer{'' if k['heads'] == 1 else 's'} ({k['total']} engram versions "
+                      f"in all, agent label '{config.engram_agent()}'); {marks} landmark{'' if marks == 1 else 's'}")
+
+    def feeder():
+        mode = s["BANANA_FEEDER"].strip().lower()
+        if mode not in ("plain", "4d", "off"):
+            return False, f"BANANA_FEEDER is '{mode}'; it should be plain, 4d or off"
+        return True, {"plain": "plain: every third message is grounded by meaning search",
+                      "4d": "4d: every third message is grounded by 4D recall",
+                      "off": "off: no grounding as you talk"}[mode]
+
     def voice():
         if not config.is_on("BANANA_VOICE"):
             return None, "off (BANANA_VOICE=off)"
@@ -129,11 +182,17 @@ def run() -> int:
     check("Settings", runtime)
     check("Java", java)
     check("Neo4j install", neo4j_conf)
-    if check("Database", database):
+    db_ok = check("Database", database)
+    if db_ok:
         check("Schema", schema)
     check("Append-only gate", append_only)
     if check("Ollama", ollama) and check("Embedder", embedding) and c is not None:
         check("Meaning search", search)
+    check("Feeder", feeder)
+    check("4D: engine", engine_4d)
+    if db_ok:
+        check("4D: Vista", vista_4d)
+        check("4D: engrams", engrams_4d)
     check("Voice", voice)
     check("Disk", disk)
     if c is not None:

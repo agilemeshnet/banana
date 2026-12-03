@@ -2,6 +2,7 @@
 
   banana hook session-start   wake at the start of a session; after a compaction, rehydrate
   banana hook prompt          on every third message, ground it in the nearest notes
+                              (BANANA_FEEDER: plain meaning search, or 4d recall, or off)
   banana hook pre-compact     write a checkpoint to the graph before the context is compacted
   banana hook stop            speak the first sentence of the reply; record the conversation
   banana hook session-end     record the last turn of the conversation
@@ -106,11 +107,27 @@ def feed(prompt: str, turn: int) -> str:
     mode = config.get("BANANA_FEEDER").strip().lower()
     if mode == "off" or not prompt.strip():
         return ""
-    # '4d' arrives with the 4D tools; until then it is fed by plain meaning search.
     t0 = time.time()
+    floor = float(config.get("BANANA_FEEDER_MIN_SCORE") or 0)
+    if mode == "4d":
+        # Fed from 4D recall: the working answers nearest to this message. If the 4D layer is
+        # missing or fails, the plain feeder below takes over and the log says why.
+        try:
+            from . import recall4d
+            with GraphClient(timeout=3.0) as c:
+                lines = recall4d.feed(c, prompt[:500], k=3, floor=floor, timeout=4.0)
+            if not lines:
+                return ""
+            ms = int((time.time() - t0) * 1000)
+            return (f"GROUNDING (message {turn}, from 4D recall over your own notes, {ms} ms). "
+                    "Nearest to this message:\n" + "\n".join(lines)
+                    + "\nAn engram is the working answer of a settled discussion. For more: "
+                      "banana 4d ask \"question\"")
+        except Exception as e:
+            transcript.log_event("UserPromptSubmit", {}, status="4d-feeder-fell-back",
+                                 error=f"{type(e).__name__}: {e}"[:200])
     with GraphClient(timeout=3.0) as c:
         rows = recall.by_meaning(c, prompt[:500], k=3, timeout=4.0)
-    floor = float(config.get("BANANA_FEEDER_MIN_SCORE") or 0)
     rows = [r for r in rows if (r.get("score") or 0) >= floor]
     if not rows:
         return ""

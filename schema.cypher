@@ -10,3 +10,7 @@ CREATE INDEX conversation_turn_turn_id IF NOT EXISTS FOR (t:ConversationTurn) ON
 CREATE INDEX session_session_id IF NOT EXISTS FOR (s:Session) ON (s.session_id);
 CREATE FULLTEXT INDEX passage_fulltext IF NOT EXISTS FOR (p:Passage) ON EACH [p.title, p.text] OPTIONS {indexConfig: {`fulltext.analyzer`: 'english'}};
 CREATE VECTOR INDEX passage_embedding IF NOT EXISTS FOR (p:Passage) ON (p.embedding) OPTIONS {indexConfig: {`vector.dimensions`: 768, `vector.similarity_function`: 'cosine'}};
+CREATE INDEX vista_id IF NOT EXISTS FOR (v:Vista) ON (v.id);
+CREATE INDEX vista_lattice_id IF NOT EXISTS FOR (l:VistaLattice) ON (l.id);
+CREATE INDEX engram_name IF NOT EXISTS FOR (e:Engram) ON (e.name);
+CREATE INDEX landmark_name IF NOT EXISTS FOR (l:Landmark) ON (l.name);

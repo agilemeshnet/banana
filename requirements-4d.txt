@@ -1,0 +1,7 @@
+# The 4D layer (optional): the recall engine and what the Vista mint needs. Python 3.10 or newer.
+# install.sh installs these after the core. The engine is pinned to one commit of its public
+# repo (MIT). The Vista mint code is one file from another public repo (MIT), fetched by
+# install.sh at its own pinned commit and checked against a known checksum.
+numpy>=1.24
+scikit-learn>=1.3
+willow-substrate @ git+https://github.com/agilemeshnet/willow-substrate@3ab53ddb7876dce933fb9429ad4ab5985fec0687

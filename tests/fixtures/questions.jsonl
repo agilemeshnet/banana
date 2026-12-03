@@ -1,0 +1,14 @@
+{"question": "How much do I pay each year for my allotment?", "expected_titles": ["Allotment rent"], "why": "Corrected note: the latest rent (44 pounds), not the first figure."}
+{"question": "Which days do I work at the library now?", "expected_titles": ["Library shifts"], "why": "Corrected note: the April 2026 shifts replace the original ones."}
+{"question": "Which voice part do I sing in the choir?", "expected_titles": ["Voice part"], "why": "Decision reversed: back to alto, not the earlier move to tenor."}
+{"question": "What day was the move to the new flat booked for?", "expected_titles": ["Moving date"], "why": "Corrected date: 1 August 2026 replaces 18 July."}
+{"question": "Which shed did I go for in the end?", "expected_titles": ["Shed decision"], "why": "Settled outcome of the long shed discussion, not one of the options."}
+{"question": "What was the all-in budget for the shed, and what needed mending on it?", "expected_titles": ["Shed decision"], "why": "Detail held only in the settled note of the discussion."}
+{"question": "Do my bike lights run on batteries?", "expected_titles": ["Dark rides home"], "why": "Meaning search: the note says dynamo hub and never says lights or batteries."}
+{"question": "What should I do when the checkout machine at work gets stuck?", "expected_titles": ["Frozen kiosk"], "why": "Meaning search: the note says self-issue machine locks up."}
+{"question": "Is there a herb that should be left out of my dinner?", "expected_titles": ["Coriander"], "why": "Meaning search: a preference asked about indirectly."}
+{"question": "Why do I keep my tomatoes under glass these days?", "expected_titles": ["Blight lesson"], "why": "Meaning search: a reason worded differently from the note."}
+{"question": "When did I go to my first choir rehearsal?", "expected_titles": ["Joined choir"], "why": "When question, answered by a note dated to the minute."}
+{"question": "When did I start working at the library?", "expected_titles": ["Library job"], "why": "When question, answered by a note dated only to the month."}
+{"question": "When does my passport need renewing?", "expected_titles": [], "why": "Not in the corpus: should return nothing instead of a near miss."}
+{"question": "What is the name of my dentist?", "expected_titles": [], "why": "Not in the corpus: tests saying it is not known."}

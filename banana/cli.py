@@ -5,6 +5,14 @@
   banana supersede ID "text" --when WHEN   replace a note with a corrected one; the old one is kept
   banana recall "question" [--history]     read notes back by meaning
   banana wake                              the grounding printed at the start of a session
+  banana 4d ask "question"                 4D recall: grouped by meaning, dated, the settled answer first
+  banana 4d back "question"                the working answer, then back through what came before it
+  banana 4d slice WINDOW                   what happened then (today, "3 Dec", "Nov 2026", 2026-11-20)
+  banana 4d eval QUESTIONS.jsonl           measure plain recall against 4D recall
+  banana engram compose | show | list      the working answer at the apex of a discussion
+  banana vista status | mint | assign      blobs of notes that sit together on the meaning map
+  banana landmark add | list | check | link    the register of dated events
+  banana times                             how the notes are dated
   banana doctor                            check that every part is working
   banana db start | stop | status          the database
   banana schema                            load the indexes (safe to repeat)
@@ -65,6 +73,65 @@ def cmd_recall(a) -> int:
             print('Ask something: banana recall "your question"  (or --recent, or --topic NAME)')
             return 1
     print(out)
+    return 0
+
+
+def cmd_4d(a) -> int:
+    from . import recall4d
+    fn = {"ask": recall4d.cmd_ask, "back": recall4d.cmd_back, "slice": recall4d.cmd_slice,
+          "eval": recall4d.cmd_eval}.get(a.action)
+    if not fn:
+        print('Say which: banana 4d ask "question" | back "question" | slice WINDOW | eval QUESTIONS.jsonl')
+        return 1
+    with _client() as c:
+        print(fn(c, a))
+    return 0
+
+
+def cmd_engram(a) -> int:
+    from . import engram
+    with _client() as c:
+        if a.action == "compose":
+            text = sys.stdin.read() if a.text == "-" else a.text
+            print(engram.compose(c, a.name, a.title, text, a.settled, note_refs=a.note, topics=a.topic,
+                                 turn_ids=a.turn, by=a.by, dry_run=a.dry_run))
+        elif a.action == "show":
+            print(engram.show(c, a.name))
+        else:
+            print(engram.list_text(c))
+    return 0
+
+
+def cmd_vista(a) -> int:
+    from . import vista
+    with _client() as c:
+        if a.action == "mint":
+            ok, text = vista.mint(c, dry_run=a.dry_run)
+            print(text)
+            return 0 if ok else 1
+        print(vista.assign(c) if a.action == "assign" else vista.status(c))
+    return 0
+
+
+def cmd_landmark(a) -> int:
+    from . import times
+    with _client() as c:
+        if a.action == "add":
+            print(times.add(c, a.name, a.date, a.alias))
+            print(times.link(c))
+        elif a.action == "check":
+            print(times.check_text(c))
+        elif a.action == "link":
+            print(times.link(c))
+        else:
+            print(times.list_text(c))
+    return 0
+
+
+def cmd_times(a) -> int:
+    from . import times
+    with _client() as c:
+        print(times.stats_text(c, show=a.show))
     return 0
 
 
@@ -170,6 +237,65 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--budget", type=int, default=1500, help="most tokens to print (0: no limit)")
     p.set_defaults(fn=cmd_recall)
 
+    p = sub.add_parser("4d", help="4D recall: ask, back, slice, eval")
+    p.set_defaults(fn=cmd_4d, action=None)
+    sub4 = p.add_subparsers(dest="action")
+    q = sub4.add_parser("ask", help="recall, grouped and dated, the settled answer first")
+    q.add_argument("question")
+    q.add_argument("--when", help="only what happened in this window, e.g. yesterday, '3 Dec', 'Nov 2026'")
+    q.add_argument("--text", action="store_true", help="print each answer in full")
+    q.add_argument("--discussion", action="store_true", help="print the notes behind each answer")
+    q = sub4.add_parser("back", help="the working answer, then back through what came before it")
+    q.add_argument("question")
+    q = sub4.add_parser("slice", help="what happened in a window of time")
+    q.add_argument("window")
+    q = sub4.add_parser("eval", help="measure plain recall against 4D recall")
+    q.add_argument("questions", nargs="?", help="a JSONL file of questions with expected note titles")
+    for q in sub4.choices.values():
+        q.add_argument("--layer", action="append", help="notes, engram, diary, conversation, or a kind of note")
+        q.add_argument("--limit", type=int, default=6)
+        q.add_argument("--unknown", action="store_true", help="include notes with no date of their own")
+
+    p = sub.add_parser("engram", help="compose or read the working answer of a discussion")
+    p.set_defaults(fn=cmd_engram, action="list")
+    sube = p.add_subparsers(dest="action")
+    q = sube.add_parser("compose", help="compose an engram over the notes it settles")
+    q.add_argument("--name", required=True, help="a short handle; composing the same name again makes the next version")
+    q.add_argument("--title", required=True)
+    q.add_argument("--text", required=True, help="the working answer in plain words, or - to read standard input")
+    q.add_argument("--settled", required=True, help="when the discussion settled: now, 2026-03-01, '2026-03-01 16:30'")
+    q.add_argument("--note", action="append", help="a note it settles: an id, or the exact title; repeat")
+    q.add_argument("--topic", action="append", help="every current note about this topic; repeat")
+    q.add_argument("--turn", action="append", help="the turn_id of a conversation turn it settles; repeat")
+    q.add_argument("--by", help="who composed it (default: the assistant's name)")
+    q.add_argument("--dry-run", action="store_true")
+    q = sube.add_parser("show", help="one chain, newest first, with what each version settles")
+    q.add_argument("name")
+    sube.add_parser("list", help="the working answers")
+
+    p = sub.add_parser("vista", help="blobs of notes on the meaning map")
+    p.set_defaults(fn=cmd_vista, action="status", dry_run=False)
+    subv = p.add_subparsers(dest="action")
+    subv.add_parser("status", help="is there a lattice")
+    q = subv.add_parser("mint", help="mint a new lattice (refused under about 50 notes)")
+    q.add_argument("--dry-run", action="store_true", help="report only, write nothing")
+    subv.add_parser("assign", help="place notes written since the mint")
+
+    p = sub.add_parser("landmark", help="the register of dated events")
+    p.set_defaults(fn=cmd_landmark, action="list")
+    subl = p.add_subparsers(dest="action")
+    q = subl.add_parser("add", help="add a dated event")
+    q.add_argument("name")
+    q.add_argument("date", help="the day it happened, e.g. 2026-03-10")
+    q.add_argument("--alias", action="append", help="a phrase only this event uses; repeat (default: the name)")
+    subl.add_parser("list", help="the register")
+    subl.add_parser("check", help="test the register against the notes")
+    subl.add_parser("link", help="link notes to the landmarks they name")
+
+    p = sub.add_parser("times", help="how the notes are dated")
+    p.add_argument("--show", help="one note's two times, by id")
+    p.set_defaults(fn=cmd_times)
+
     sub.add_parser("wake", help="print the start-of-session grounding").set_defaults(fn=cmd_wake)
     sub.add_parser("doctor", help="check that everything works").set_defaults(fn=cmd_doctor)
     p = sub.add_parser("db", help="start, stop or check the database")
@@ -207,11 +333,13 @@ def main(argv=None) -> int:
     if not getattr(a, "fn", None):
         ap.print_help()
         return 1
-    from .client import GateError
-    from .embed import EmbedError
-    from .notes import NoteError
+    friendly = ("GateError", "NoteError", "EmbedError", "EngramError", "TimeError", "VistaError", "Recall4DError")
     try:
+        # a group typed without its second word falls back to its read-only default
+        a.action = getattr(a, "action", None) or {"engram": "list", "vista": "status", "landmark": "list"}.get(a.cmd)
         return a.fn(a)
-    except (GateError, NoteError, EmbedError, ConnectionError) as e:
+    except Exception as e:
+        if type(e).__name__ not in friendly and not isinstance(e, ConnectionError):
+            raise
         print(str(e), file=sys.stderr)
         return 1

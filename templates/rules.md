@@ -36,6 +36,20 @@ live in the graph, and reach you through the `banana` command:
       {{BANANA}} recall "the question" --history     (also shows what each note replaced)
 
   If recall finds nothing, say that you do not have it. Do not invent a memory.
+- **A settled discussion has one working answer.** When a long back-and-forth reaches a
+  conclusion, close it with an engram: the answer in plain words, over the notes it settles.
+
+      {{BANANA}} engram compose --name short-handle --title "The question" --text "The answer." --settled now --topic the-topic
+
+  An engram leads from then on. If new information reopens the question, compose the same
+  name again; the old version is kept. To see the answer with its age, or to go back through
+  the discussion behind it, or to see what happened in a stretch of time:
+
+      {{BANANA}} 4d ask "the question"
+      {{BANANA}} 4d back "the question"
+      {{BANANA}} 4d slice "last week"
+
+  If these say the 4D layer is not installed, use plain recall and carry on.
 
 ## Rules
 

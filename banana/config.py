@@ -27,6 +27,9 @@ DEFAULTS = {
     "BANANA_VOICE_OUT": "",          # testing only: render speech to this file instead of the speakers
     "BANANA_AUTOSTART": "on",        # start the database at session start if it is not running
     "BANANA_CONTEXT_WINDOW": "200000",
+    "BANANA_ENGRAM_AGENT": "composed-engram",   # the agent label on engrams composed by hand
+    "BANANA_VISTA_MIN_NOTES": "50",  # no Vista lattice is minted below this many notes
+    "BANANA_VISTA_MINT": "",         # path of the Vista mint code; empty: RUNTIME/vendor/vista/mint_buckets.py
 }
 
 AGENT = "Banana"          # the agent label on every node Banana writes
@@ -127,3 +130,41 @@ def now_local_iso() -> str:
 def tz_label() -> str:
     n = now()
     return get("BANANA_TZ").strip() or (n.tzname() or "local time")
+
+
+def tz_name() -> str:
+    """An IANA zone name the database can use: the configured zone, else this computer's own."""
+    name = get("BANANA_TZ").strip()
+    if name and tzinfo() is not None:
+        return name
+    try:
+        real = os.path.realpath("/etc/localtime")
+        if "/zoneinfo/" in real:
+            return real.split("/zoneinfo/", 1)[1]
+    except OSError:
+        pass
+    return "UTC"
+
+
+def to_utc(d: dt.datetime) -> dt.datetime:
+    """A naive local wall-clock time (or any aware time) as an aware UTC time."""
+    if d.tzinfo is None:
+        tz = tzinfo()
+        d = d.replace(tzinfo=tz) if tz else d.astimezone()
+    return d.astimezone(dt.timezone.utc)
+
+
+def from_utc(d: dt.datetime) -> dt.datetime:
+    """An aware time (a naive one is taken as UTC) as naive local wall-clock time."""
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=dt.timezone.utc)
+    return d.astimezone(tzinfo()).replace(tzinfo=None)
+
+
+def engram_agent() -> str:
+    return get("BANANA_ENGRAM_AGENT").strip() or DEFAULTS["BANANA_ENGRAM_AGENT"]
+
+
+def vista_mint_path() -> Path:
+    custom = get("BANANA_VISTA_MINT").strip()
+    return Path(custom).expanduser() if custom else runtime() / "vendor" / "vista" / "mint_buckets.py"

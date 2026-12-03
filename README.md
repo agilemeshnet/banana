@@ -8,9 +8,9 @@ on its own: a small database on your Mac where the assistant writes down what it
 set of hooks that hand the right memories back at the right moments. Nothing in that memory
 leaves your computer.
 
-**Status: early.** The core memory (Stage 1) and the hooks (Stage 2) are built and tested. The
-richer recall tools, the skills and the public release are still to come. See "What is not
-here yet" at the end.
+**Status: early.** The core memory (Stage 1), the hooks (Stage 2) and the 4D memory (Stage 3)
+are built and tested. The skills, the end-of-session summary and the public release are still
+to come. See "What is not here yet" at the end.
 
 ## What you get
 
@@ -25,6 +25,10 @@ here yet" at the end.
 - **It survives a long session.** Before Claude Code compacts a long conversation, Banana
   saves a checkpoint, and afterwards it re-grounds the assistant from the graph.
 - **It keeps the conversation**, turn by turn, with passwords and keys cut out.
+- **It has a 4D memory**, as an optional layer: every note knows when it happened and when
+  it was written, notes that sit together in meaning are gathered into blobs, and a long
+  discussion can be closed with one settled working answer that leads from then on, with the
+  discussion kept underneath it.
 - **It talks.** The first sentence of each reply is spoken with your Mac's own voice. You talk
   back with the Mac's dictation.
 
@@ -37,6 +41,10 @@ here yet" at the end.
 - Python 3.9 or newer. A Mac with Apple's Command Line Tools already has it. If the installer
   says Python is missing, run `xcode-select --install`, wait for it to finish, and try again.
 - About 1.5 GB of free disk space.
+- For the optional 4D layer: Python 3.10 or newer, and about 300 MB more. The Python that
+  comes with Apple's Command Line Tools is 3.9, which runs everything except the 4D layer.
+  With a newer Python (python.org has one), run the installer as
+  `BANANA_PYTHON=/path/to/python3 ./install.sh`.
 
 You do not need Docker, Homebrew or an administrator password.
 
@@ -50,8 +58,10 @@ You do not need Docker, Homebrew or an administrator password.
 
    It downloads Java 21 and the Neo4j Community database as plain files into one folder,
    `~/.banana`, checks both downloads against their published checksums, makes a random
-   database password, starts the database and checks everything. It takes a few minutes and
-   you can run it again at any time: it skips what is already done.
+   database password, starts the database and checks everything. Then it adds the optional
+   4D layer if it can; if it cannot, it says why and carries on, because everything else works
+   without it. It takes a few minutes and you can run it again at any time: it skips what is
+   already done.
 
 3. Give the assistant a home. Choose any folder outside this one:
 
@@ -86,6 +96,14 @@ You can run the same commands by hand to see exactly what it sees:
 | `banana remember "text" --when now` | Write a note. `--when` is required: `now`, `2026-03-01`, `"2026-03-01 09:30"`, `2026-03`, `2026` or `unknown`. Also `--title`, `--kind`, `--topic`. |
 | `banana supersede ID "new text" --when now` | Replace a note with a corrected one. The old one is kept. |
 | `banana recall "question"` | Find notes by meaning. Add `--history` to see what each one replaced, `--words` to search by words, `--recent` for the newest, `--topic NAME` for a topic. |
+| `banana 4d ask "question"` | 4D recall: answers grouped by meaning, each with its age, the settled answer first. `--when "Nov 2026"` keeps to a window of time. |
+| `banana 4d back "question"` | The working answer, then back through what came before it, newest first. |
+| `banana 4d slice "Mar 2026"` | What happened in a window of time: `today`, `yesterday`, `"3 Dec"`, `2026-11-20`, `"last week"`. |
+| `banana 4d eval FILE` | Measure plain recall against 4D recall on your own test questions. |
+| `banana engram compose`, `show`, `list` | Close a discussion with its working answer, and read the answers back. |
+| `banana vista status`, `mint`, `assign` | The blobs of notes that sit together in meaning. |
+| `banana landmark add`, `list`, `check`, `link` | The register of dated events. |
+| `banana times` | How your notes are dated. |
 | `banana wake` | Print what the assistant is told at the start of a session. |
 | `banana doctor` | Check that everything works. |
 | `banana db start`, `stop`, `status` | Start, stop or check the database. |
@@ -128,6 +146,69 @@ A hook never gets in the way: if something fails it exits quietly and leaves one
 Claude Code has a file memory of its own. `banana init` switches it off for the assistant's
 folder (`"autoMemoryEnabled": false`), so there is one memory and it is the graph.
 
+## The 4D layer
+
+Plain recall answers "which notes are nearest in meaning to this question". The 4D layer adds
+time, grouping and settled answers on top of the same notes. It is optional and `plain` stays
+the default everywhere: nothing below changes how notes are written.
+
+**Two times.** Every note already carries when it happened and when it was written. When it
+happened is either *stated* (you said so), *inferred* (worked out from a landmark, below) or
+*unknown*, and it is never later than the writing. Every 4D answer says how old it is, or says
+that its time is unknown. `banana 4d slice "Mar 2026"` lists what happened in a window, and
+`--when` on `ask` keeps a question inside one.
+
+**Landmarks.** A landmark is a dated event with a phrase that only that event uses:
+
+    bin/banana landmark add "Moved house" 2026-08-01 --alias "the move"
+
+A note that names a landmark happened no earlier than it, so a note with no date of its own
+gains an earliest date, marked as inferred. The text of a note is never changed.
+`banana landmark check` tests the register: a phrase found in a note written before its
+landmark's date is not unique to that event, and is reported and left unlinked.
+
+**Engrams.** A long discussion ends in an engram: one working answer at its apex, composed by
+hand, with links down to the notes (and conversation turns) it settles.
+
+    bin/banana engram compose --name shed-choice --title "Which shed, and why" \
+        --text "The second-hand one, for 60 pounds, on slabs." --settled "2026-03-01 11:00" --topic shed
+
+From then on `banana 4d ask` leads with the engram, read alone, and `banana 4d back` walks down
+through what it settles, newest first. If new information reopens the question, compose the
+same name again: the new version replaces the old one, which is kept, and `back` walks the
+whole chain. "Latest" means when the discussion settled, not when the engram was saved, so a
+replacement must settle later than the one it replaces.
+
+**Vista.** Notes that sit close together in meaning are gathered into blobs, so an answer
+arrives with the notes around it ("behind it"). Blobs only group what recall found; they do
+not find anything themselves. A lattice of blobs made from a handful of notes means nothing,
+so `banana vista mint` refuses until there are about 50 notes, and says so. After that, mint
+when you like; `banana vista assign` places notes written since the last mint.
+
+**4D recall.** `banana 4d ask` finds notes two ways, by meaning and by words, and merges the
+two rankings. The words side is a separate open-source recall engine (`willow-substrate`, MIT).
+The meaning side is always Banana's own: the Ollama embedder on your Mac and the database's own
+index. The engine is never allowed to choose an embedding service for itself, and
+`tests/no_outside_embedder.py` proves it by running with a dummy key for a hosted embedder in
+the environment and recording every connection.
+
+**The feeder.** Set `BANANA_FEEDER=4d` in `~/.banana/.env` to have every third message
+grounded by 4D recall in place of plain meaning search. If the 4D layer is missing or fails,
+the plain feeder takes over and one line in the hook log says why.
+
+**Is it better than plain recall?** Measure it on your own memory. Write a file of questions
+with the titles of the notes that answer them, one JSON object per line, and run
+`banana 4d eval FILE`. It prints how often the first answer, and one of the first five, is an
+expected note, for plain meaning search and for 4D. On a small memory plain search is hard to
+beat; the 4D layer earns its place through time slices, age stamps and settled answers more
+than through ranking.
+
+**Where the two outside pieces come from.** The engine is installed with pip from one pinned
+commit of its public repo (`requirements-4d.txt`). The Vista mint code is a single file from
+another public repo (MIT), fetched at a pinned commit into `~/.banana/vendor/vista` and checked
+against a known checksum. Neither is copied into this repo. `banana doctor` shows whether each
+is present.
+
 ## Settings
 
 All settings live in `~/.banana/.env`. The ones you are most likely to change:
@@ -137,10 +218,12 @@ All settings live in `~/.banana/.env`. The ones you are most likely to change:
 | `BANANA_VOICE` | `on` | Speak the first sentence of each reply. `off` for silence. |
 | `BANANA_VOICE_NAME` | empty | A voice from `say -v ?`. Empty means the Mac's system voice. |
 | `BANANA_VOICE_RATE` | empty | Words per minute, for example `190`. |
-| `BANANA_FEEDER` | `plain` | `plain`: ground every third message by meaning search. `off`: do not. (`4d` is reserved for the richer recall still to come, and behaves as `plain` for now.) |
+| `BANANA_FEEDER` | `plain` | `plain`: ground every third message by meaning search. `4d`: by 4D recall. `off`: do not. |
 | `BANANA_RECORD` | `on` | Keep the turn by turn conversation record. |
 | `BANANA_TZ` | empty | Time zone for dates, for example `Europe/Amsterdam`. Empty means the Mac's own. |
 | `BANANA_AUTOSTART` | `on` | Start the database when a session starts. |
+| `BANANA_ENGRAM_AGENT` | `composed-engram` | The label written on engrams. Change it before composing the first one, not after. |
+| `BANANA_VISTA_MIN_NOTES` | `50` | No Vista lattice is minted below this many notes. |
 
 To keep everything somewhere other than `~/.banana` (another disk, say), set `BANANA_RUNTIME`
 before running the installer and `banana init`: `BANANA_RUNTIME=/path/to/folder ./install.sh`.
@@ -187,10 +270,22 @@ pointed at, so run them only against a throwaway runtime folder:
 
 The voice is rendered to a sound file during the tests, never played.
 
+`tests/stage3.sh` exercises the 4D layer on an empty memory, then ten notes, then a made-up
+corpus of about sixty notes about an allotment, a bike, a library job, a choir and a house
+move (`tests/fixtures`). It needs a fresh, empty runtime of its own, made with Python 3.10 or
+newer:
+
+    BANANA_RUNTIME=/tmp/banana-test-4d BANANA_PYTHON=/path/to/python3 ./install.sh
+    BANANA_RUNTIME=/tmp/banana-test-4d tests/stage3.sh /tmp/banana-test-4d-work
+
+Only one test runtime can run at a time, because they share the same two ports: stop one
+(`BANANA_RUNTIME=... bin/banana db stop`) before starting another.
+
 ## What is not here yet
 
-- Richer recall: time slices, landmarks, clusters of related notes and composed summaries.
-- A keyword-plus-meaning search, an export command and a session summary at the end of a day.
+- An export command and a session summary at the end of a day.
+- Engrams and Vista still wait to be asked: nothing composes an engram or places new notes in
+  the lattice by itself yet.
 - Skills (short guided routines) for the assistant.
 - Windows and Linux installers.
 
