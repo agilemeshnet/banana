@@ -27,9 +27,12 @@ WINDOW: today | yesterday | "yesterday 6pm" | "3 Dec" | "3 Dec 12:00-14:00" | "N
 LAYERS: notes, engram, diary and conversation (slice), or a kind of note: fact, decision, ...
 A session summary (kind summary) is a log, not an answer: ask, back and the feeder leave it out
 unless it is asked for with --layer summary. Slice shows it in its place in time.
-A seeded principle (kind foundation) answers when it is the nearest hit in meaning or close
-behind it; otherwise ask and back leave it out, unless it is asked for with --layer foundation.
-The feeder never feeds one. Slice shows it in its place in time.
+A seeded principle (kind foundation) takes no part in the vote: the store holds only the
+assistant's own notes, and the meaning arm sets the principles aside, so they cannot move one of
+its answers. Afterwards ask and back admit a principle by the rule plain recall uses: only when it
+is the nearest hit in meaning or close behind it, and then behind every note of the assistant's
+own that is nearer. Asked for by name (--layer foundation), they are in the vote like any other
+note. The feeder never feeds one. Slice shows it in its place in time.
 
 With no lattice the notes are simply not grouped; with no engram nothing leads but the notes
 themselves; with an empty memory every command says so plainly.
@@ -50,16 +53,26 @@ LATTICE = "(:VistaLattice {member_kind: 'Passage', status: 'current'})"
 CURRENT = """p.status = 'current' AND NOT EXISTS { (:Passage)-[:SUPERSEDES]->(p) }
   AND coalesce(p.kind, '') <> 'frontmatter'"""
 
-# The two queries the engine's store runs. They are Banana's own, so nothing in the engine's
+SEEDED = "[" + ", ".join(f"'{k}'" for k in plain.UNPROMPTED_SKIP) + "]"     # the kinds the seed rule marks
+
+
+# The queries the engine's store runs. They are Banana's own, so nothing in the engine's
 # defaults (which name another agent's labels) is ever used. $tz and $engram_agent are filled in
 # by EngineClient. Engram constituents are deliberately not read here: the engram is read alone.
-PASSAGE_QUERY = f"""MATCH (p:Passage)
-WHERE {CURRENT} AND p.happened_end IS NOT NULL
+def passage_query(own: bool) -> str:
+    """The notes the store holds. own=True leaves the seeded notes out, so they take no part in the vote."""
+    seeded = f" AND NOT coalesce(p.kind, '') IN {SEEDED}" if own else ""
+    return f"""MATCH (p:Passage)
+WHERE {CURRENT} AND p.happened_end IS NOT NULL{seeded}
 WITH p, datetime({{datetime: localdatetime(p.happened_end), timezone: $tz}}) AS t
 RETURN elementId(p) AS eid, coalesce(p.agent, 'notes') AS actor,
        coalesce(p.title, '') AS head, coalesce(p.text, '') AS body,
        toString(datetime({{datetime: t, timezone: 'UTC'}})) AS ts
 ORDER BY ts"""
+
+
+OWN_PASSAGE_QUERY = passage_query(own=True)      # the assistant's own notes: the vote, by default
+PASSAGE_QUERY = passage_query(own=False)         # every note: when the seed is asked for by name
 
 ENGRAM_QUERY = """MATCH (e:Engram {agent: $engram_agent})
 WHERE e.ts IS NOT NULL AND NOT EXISTS { (:Engram)-[:SUPERSEDES]->(e) }
@@ -75,7 +88,14 @@ P_FIELDS = """elementId(p) AS eid, p.id AS id, coalesce(p.title, '') AS title, p
 Q_DENSE = f"""
 CALL db.index.vector.queryNodes('passage_embedding', $k, $v) YIELD node AS p, score
 WHERE {CURRENT}
-RETURN elementId(p) AS eid, score
+RETURN elementId(p) AS eid, score, coalesce(p.kind, '') AS nkind
+"""
+
+# Every seeded note in the index (current or not), to widen the meaning search by as many, and
+# the current ones, which alone are enough to answer a question.
+Q_SEEDED_N = f"""
+MATCH (p:Passage) WHERE coalesce(p.kind, '') IN {SEEDED}
+RETURN count(p) AS n, sum(CASE WHEN {CURRENT} THEN 1 ELSE 0 END) AS current
 """
 
 Q_DETAIL = f"""
@@ -361,13 +381,46 @@ def answers(items, layers=None):
     return [x for x in items if not (x["type"] == "note" and x.get("nkind") == "summary")]
 
 
-def uncrowd(items, arm, layers=None):
-    """A seeded principle may answer only when it is the nearest hit in meaning or close behind
-    it (plain.FOUNDATION_MARGIN), unless it was asked for by name (--layer foundation)."""
-    if layers and set(layers) & set(plain.UNPROMPTED_SKIP):
+def event_id(eid):
+    """The engine's id for a note, from its id in the graph."""
+    return f"brain-passage-{eid}"
+
+
+def asks_seeded(layers) -> bool:
+    """Seeded notes asked for by name (--layer foundation): then they are in the vote like any other note."""
+    return bool(layers and set(layers) & set(plain.UNPROMPTED_SKIP))
+
+
+def admit(gc, items, arm, layers=None, keep=None):
+    """The seed rule in 4D. The vote ranks the assistant's own notes only, so a seeded principle
+    cannot move one of them. Afterwards a principle is admitted by the rule plain recall uses: only
+    when it is the nearest hit in meaning, or within plain.FOUNDATION_MARGIN of it. It then stands
+    behind every note of the assistant's own that is at least as near in meaning, so the nearest
+    of all leads. keep: the filter the other hits passed (--layer, --when). Asked for by name
+    (--layer foundation), the principles were in the vote already, and nothing is added."""
+    if asks_seeded(layers) or not getattr(arm, "seeded", None):
         return items
-    return plain.uncrowd(items, score=lambda x: arm.scores.get(x.get("event_id"), 0.0),
-                         kind=lambda x: x.get("nkind") if x["type"] == "note" else None)
+    detail = {r["eid"]: r for r in gc.run(Q_DETAIL, {"eids": [r["eid"] for r in arm.seeded]})}
+    seeded = []
+    for r in arm.seeded:
+        if r["eid"] in detail:
+            x = note_item(detail[r["eid"]])
+            x["event_id"], x["seeded"] = event_id(r["eid"]), True
+            if keep is None or keep(x):
+                seeded.append(x)
+    score = lambda x: arm.scores.get(x.get("event_id"), 0.0)
+    best = max((score(x) for x in items + seeded), default=0.0)
+    at = defaultdict(list)
+    for s in seeded:
+        if score(s) >= best - plain.FOUNDATION_MARGIN:
+            at[max((n for n, x in enumerate(items, 1) if score(x) >= score(s)), default=0)].append(s)
+    if not at:
+        return items
+    out = []
+    for n in range(len(items) + 1):
+        out += sorted(at.get(n, ()), key=lambda s: -score(s))
+        out += items[n:n + 1]
+    return out
 
 
 def in_window(x, window, unknown):
@@ -455,27 +508,46 @@ class NoDense:
         return types.SimpleNamespace(evidence=())
 
 
+class NoWords:
+    """An empty word arm, for a memory that holds seeded notes and none of the assistant's own yet."""
+
+    def query(self, query, **_):
+        return types.SimpleNamespace(evidence=())
+
+
 class OwnDense:
     """The meaning arm: the question's nearest notes, by Banana's own embedder on this computer
-    and the graph's vector index."""
+    and the graph's vector index. Only the assistant's own notes go to the vote. With own=True
+    (the default) the seeded notes found near the question are set aside in .seeded, with their
+    scores, for the seed rule (admit), and the search is widened by room, the number of seeded
+    notes in the index, so that the vote gets as many of its own notes as it would without them."""
 
-    def __init__(self, gc, store, timeout=60.0):
+    def __init__(self, gc, store, timeout=60.0, own=True, room=0):
         self.gc, self.store, self.timeout, self.qvec, self.scores = gc, store, timeout, None, {}
+        self.own, self.room, self.seeded = own, room, []
 
     def query(self, query, *, seed_event_ids=(), limit=40, wave_hops=4):
+        self.scores, self.seeded = {}, []          # this question's alone
         self.qvec = embed.embed([query], embed.QUERY_PREFIX, timeout=self.timeout)[0]
-        rows = self.gc.run(Q_DENSE, {"k": max(limit * 2, 40), "v": self.qvec})
+        rows = self.gc.run(Q_DENSE, {"k": max(limit * 2, 40) + self.room, "v": self.qvec})
+        if self.own:
+            self.seeded = [r for r in rows if r["nkind"] in plain.UNPROMPTED_SKIP]
+            rows = [r for r in rows if r["nkind"] not in plain.UNPROMPTED_SKIP]
+            self.scores.update((event_id(r["eid"]), r["score"]) for r in self.seeded)
         ev = []
         for r in sorted(rows, key=lambda r: -r["score"])[:max(limit, 1)]:
-            e = self.store.get(f"brain-passage-{r['eid']}")
+            e = self.store.get(event_id(r["eid"]))
             if e is not None:
                 ev.append(types.SimpleNamespace(event=e, score=r["score"]))
                 self.scores[e.id] = r["score"]
         return types.SimpleNamespace(evidence=tuple(ev))
 
 
-def engine(client, timeout=60.0):
-    """The engine's store and word arms over Banana's own queries, and Banana's own meaning arm."""
+def engine(client, timeout=60.0, seeded=False):
+    """The engine's store and word arms over Banana's own queries, and Banana's own meaning arm.
+    The store holds the assistant's own notes and engrams, so the seeded notes take no part in the
+    vote; admit applies the seed rule afterwards. seeded=True, for --layer foundation, puts them in
+    the vote like any other note."""
     try:
         from willow_substrate.backends.brain import BrainEventStore, BrainEventStoreConfig
         from willow_substrate.backends.hybrid import HybridRecallBackend
@@ -486,15 +558,16 @@ def engine(client, timeout=60.0):
             "banana doctor. Plain recall still works: banana recall \"question\"") from e
     gc = EngineClient(client)
     store = BrainEventStore(gc, config=BrainEventStoreConfig(
-        queries={"passage": PASSAGE_QUERY, "composed_engram": ENGRAM_QUERY}))
+        queries={"passage": PASSAGE_QUERY if seeded else OWN_PASSAGE_QUERY, "composed_engram": ENGRAM_QUERY}))
     try:
         empty = store.count() == 0
     except RuntimeError as e:      # the engine wraps a failed read
         raise Recall4DError(f"4D recall could not read the memory: {e}") from e
-    if empty:
+    have = {"n": 0, "current": 0} if seeded else gc.run(Q_SEEDED_N)[0]
+    if empty and not have["current"]:
         return gc, store, None, None
-    words = HybridRecallBackend(store, dense=NoDense(), use_boot_aware_readout=True)
-    return gc, store, words, OwnDense(gc, store, timeout)
+    words = NoWords() if empty else HybridRecallBackend(store, dense=NoDense(), use_boot_aware_readout=True)
+    return gc, store, words, OwnDense(gc, store, timeout, own=not seeded, room=have["n"])
 
 
 def fused(store, words, arm, question, wide, w_words=W_WORDS):
@@ -567,17 +640,26 @@ def resolve(gc, items, qvec, limit, loose=False):
     facts on one theme, and a later one is not a better answer for being later.
     """
     groups, by_vid = [], {}
-    found = {x["eid"] for x in items[:FOUND_TOP] if x.get("eid")}
+    # A principle admitted by the seed rule (admit) is grouped apart from the assistant's own
+    # notes, does not count as found, and gets an engram only after them, so it never takes
+    # over one of their groups.
+    found = {x["eid"] for x in [x for x in items if not x.get("seeded")][:FOUND_TOP] if x.get("eid")}
     for x in items:
         vid = x.get("vid") if (x.get("vn") or 1) > 1 else None
-        if vid and vid in by_vid:
-            by_vid[vid]["hits"].append(x)
+        key = (vid, bool(x.get("seeded")))
+        if vid and key in by_vid:
+            by_vid[key]["hits"].append(x)
             continue
-        g = {"vid": vid, "hits": [x]}
+        g = {"vid": vid, "hits": [x], "seeded": bool(x.get("seeded"))}
         if vid:
-            by_vid[vid] = g
+            by_vid[key] = g
         groups.append(g)
-    groups = groups[:limit * 2]            # room for groups that fold under one engram
+    n = 0                    # room for groups that fold under one engram: twice the limit of the
+    for i, g in enumerate(groups):         # assistant's own, and any principles among them
+        n += not g["seeded"]
+        if n > limit * 2:
+            groups = groups[:i]
+            break
     live = {g["vid"] for g in groups if g["vid"]}
     if live:
         members = defaultdict(list)
@@ -605,8 +687,8 @@ def resolve(gc, items, qvec, limit, loose=False):
                               if x["type"] == "note"])
     own = [g["hits"][0]["eid"] for g in groups if g["hits"][0]["type"] == "engram"]
     direct = {r["eid"]: dict(r) for r in (gc.run(Q_ENGRAM_BY_EID, {"eids": own}) if own else [])}
-    used, out = set(), []
-    for g in groups:
+    used, kept = set(), set()
+    for g in [g for g in groups if not g["seeded"]] + [g for g in groups if g["seeded"]]:
         top = g["hits"][0]
         if top["type"] == "engram":                       # the question found the engram by its own words
             if top["eid"] in used or top["eid"] not in direct:
@@ -622,8 +704,8 @@ def resolve(gc, items, qvec, limit, loose=False):
                 g["engram"] = best
         if g.get("engram"):
             used.add(g["engram"]["eid"])
-        out.append(g)
-    return out[:limit]
+        kept.add(id(g))
+    return [g for g in groups if id(g) in kept][:limit]
 
 
 def group_titles(gc, g) -> set:
@@ -700,7 +782,7 @@ def state_line(st: dict) -> str:
 def cmd_ask(client, a) -> str:
     t0, now = time.time(), now_local()
     head = f'4d recall: "{a.question}"'
-    gc, store, words, arm = engine(client)
+    gc, store, words, arm = engine(client, seeded=asks_seeded(a.layer))
     if words is None:
         return f"{head}\n\n{EMPTY}"
     window = parse_window(a.when, now) if a.when else None
@@ -708,8 +790,9 @@ def cmd_ask(client, a) -> str:
         head += f"   [when: {fmt_range(*window)}]"
     wide = max(a.limit * 8, 60) if window or a.layer else max(a.limit * 5, 40)
     events, note = fused(store, words, arm, a.question, wide)
-    items = [x for x in enrich(gc, events) if in_layers(x, a.layer) and in_window(x, window, a.unknown)]
-    groups = resolve(gc, uncrowd(answers(items, a.layer), arm, a.layer), arm.qvec, a.limit)
+    keep = lambda x: in_layers(x, a.layer) and in_window(x, window, a.unknown)
+    items = [x for x in enrich(gc, events) if keep(x)]
+    groups = resolve(gc, admit(gc, answers(items, a.layer), arm, a.layer, keep), arm.qvec, a.limit)
     out = []
     chars = render(gc, groups, a, now, out)
     if not groups:
@@ -723,11 +806,11 @@ def cmd_back(client, a) -> str:
     """New information reopens a question: the working answer, then back through what came before."""
     now = now_local()
     head = f'back through time: "{a.question}"'
-    gc, store, words, arm = engine(client)
+    gc, store, words, arm = engine(client, seeded=asks_seeded(a.layer))
     if words is None:
         return f"{head}\n\n{EMPTY}"
     events, note = fused(store, words, arm, a.question, 40)
-    groups = resolve(gc, uncrowd(answers(enrich(gc, events), a.layer), arm, a.layer), arm.qvec, 1)
+    groups = resolve(gc, admit(gc, answers(enrich(gc, events), a.layer), arm, a.layer), arm.qvec, 1)
     if not groups:
         return f"{head}\n\nNothing found."
     g = groups[0]
@@ -890,22 +973,25 @@ def cmd_eval(client, a) -> str:
 
     for q in qs:
         text = q["question"]
-        rows = plain.by_meaning(client, text, k=k)
-        events, _ = fused(store, words, arm, text, 40)
+        events, _ = fused(store, words, arm, text, 40)          # the vote: the assistant's own notes
         items = enrich(gc, events)
-        groups = resolve(gc, items, arm.qvec, k)
         if not q["expected"]:
-            p_top = rows[0]["score"] if rows else 0.0
+            # would the feeders stay quiet? Neither ever feeds a seeded note
+            fed = plain.by_meaning(client, text, k=3, skip=plain.UNPROMPTED_SKIP)
+            groups = resolve(gc, items, arm.qvec, k)
+            p_top = fed[0]["score"] if fed else 0.0
             f_top = arm.scores.get(groups[0]["hits"][0].get("event_id"), 0.0) if groups else 0.0
             quiet["plain"] += p_top < floor
             quiet["4D"] += f_top < floor
-            tops.append((text, p_top, rows[0]["title"] if rows else "nothing"))
+            tops.append((text, p_top, fed[0]["title"] if fed else "nothing"))
             continue
+        shown = admit(gc, items, arm)                            # then the seed rule, as ask applies it
+        rows = plain.uncrowd(plain.by_meaning(client, text, k * 3 + 10))[:k]     # as banana recall shows them
         mark(names[0], [{r["title"]} for r in rows], q)
         mark(names[1], [{x.get("title") or ""} for x in enrich(gc, [ev.event for ev in words.query(text, limit=k).evidence])], q)
         mark(names[2], [{x.get("title") or ""} for x in items[:k]], q)
-        mark(names[3], [group_titles(gc, g) for g in groups], q)
-        mark(names[4], [group_titles(gc, g) for g in resolve(gc, items, arm.qvec, k, loose=True)], q)
+        mark(names[3], [group_titles(gc, g) for g in resolve(gc, shown, arm.qvec, k)], q)
+        mark(names[4], [group_titles(gc, g) for g in resolve(gc, shown, arm.qvec, k, loose=True)], q)
 
     n = len(answerable)
     lines = [f"eval: {len(qs)} questions over {st['notes']} current notes "
@@ -950,8 +1036,8 @@ def feed(client, prompt: str, k: int = 3, floor: float = 0.0, timeout: float = 4
     events, note = fused(store, words, arm, prompt, 40)
     if note:                               # the embedder is down: let the hook fall back
         raise embed.EmbedError(note)
-    notes = [x for x in enrich(gc, events)
-             if x["type"] == "note" and x.get("nkind") not in plain.UNPROMPTED_SKIP]   # no seeded principles unasked
+    notes = [x for x in enrich(gc, events)       # the vote holds none of the seeded principles,
+             if x["type"] == "note" and x.get("nkind") not in plain.UNPROMPTED_SKIP]   # and none is fed unasked
     groups = resolve(gc, answers(notes), arm.qvec, k)
     lines = []
     for g in groups:

@@ -48,7 +48,7 @@ N="$(count "MATCH (n) WHERE n:Passage OR n:Engram OR n:Vista OR n:VistaLattice O
 
 echo "--- 0. the runtime: version, doctor, and the Python it runs on"
 run --version; echo "$OUT"
-expect "the version is 0.5.0" "banana 0.5.0" "$OUT"
+expect "the version is 0.6.0" "banana 0.6.0" "$OUT"
 run doctor; echo "$OUT" | grep -E "Python|4D|All good|problem"
 expect "doctor: the recall engine imports" "the recall engine imports (willow-substrate" "$OUT"
 expect "doctor is all green on an empty memory" "All good." "$OUT"
@@ -152,7 +152,8 @@ expect "a second engram, settled in February" "settled 10 Feb 2026 15:00" "$OUT"
 # Step 5: place the new notes. There is no lattice, and a dream never mints one.
 run vista assign; echo "$OUT"
 expect "vista assign says there is no lattice, and makes none" "There is no Vista lattice yet" "$OUT"
-OUT="$("$B" cypher "MATCH (p:Passage) WHERE p.kind <> 'identity' RETURN count(p) AS notes, sum(CASE WHEN p.origin = 'graph' THEN 1 ELSE 0 END) AS graph_born, sum(CASE WHEN p.ts IS NOT NULL AND p.written_at IS NOT NULL THEN 1 ELSE 0 END) AS two_times, sum(CASE WHEN p.status = 'current' THEN 1 ELSE 0 END) AS current" 2>&1)"; echo "$OUT"
+# The identity notes and the Foundation's notes (planted by init) are not the session's, so they are left out.
+OUT="$("$B" cypher "MATCH (p:Passage) WHERE NOT p.kind IN ['identity', 'foundation'] RETURN count(p) AS notes, sum(CASE WHEN p.origin = 'graph' THEN 1 ELSE 0 END) AS graph_born, sum(CASE WHEN p.ts IS NOT NULL AND p.written_at IS NOT NULL THEN 1 ELSE 0 END) AS two_times, sum(CASE WHEN p.status = 'current' THEN 1 ELSE 0 END) AS current" 2>&1)"; echo "$OUT"
 expect "every note is a graph-born passage with both its times; the old budget is kept" '"notes": 7, "graph_born": 7, "two_times": 7, "current": 6' "$OUT"
 
 echo "--- the bookend: one summary note, then the session ends"

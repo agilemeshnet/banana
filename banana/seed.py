@@ -1,11 +1,12 @@
-"""Seeds: an optional inheritance of notes. Banana starts empty unless one is asked for.
+"""Seeds: an inheritance of notes. Every Banana starts from one, the foundation seed (DEFAULT):
+"banana init" plants it, unless it is told --empty or --seed names another.
 
   banana seed                 list the seeds in this repo
-  banana seed foundation      write the foundation seed into the memory
+  banana seed foundation      write the foundation seed into the memory by hand
 
 A seed is a folder under templates/seeds/NAME with:
   notes.jsonl        one JSON object per line: {"key", "title", "text", "when", "precision", "kind", "topic"}
-  how-you-think.md   (optional) a section that "banana init --seed NAME" adds to the user's rules
+  how-you-think.md   (optional) a section that "banana init" adds to the user's rules
 
 Seeded notes go through the ordinary note writer (notes.remember), so they pass the append-only
 gate and carry both times: "when" is when the idea was written down by its author, and the
@@ -26,6 +27,7 @@ from . import config, notes
 
 SEEDS = config.REPO / "templates" / "seeds"
 SECTION = "how-you-think.md"
+DEFAULT = "foundation"          # the seed banana init plants unless told --empty
 
 Q_CHAIN = "MATCH (p:Passage {source_file: $f}) RETURN count(p) AS n"
 
@@ -108,8 +110,8 @@ def list_text() -> str:
     have = names()
     if not have:
         return "There are no seeds in this repo."
-    lines = ["Seeds (optional; Banana starts empty unless you ask for one):"]
+    lines = [f"Seeds (banana init plants {DEFAULT} unless told --empty):"]
     for n in have:
-        lines.append(f"  {n}: {len(read(n))} notes" + (", and a rules section for banana init --seed" if section(n) else ""))
-    lines.append("Write one into the memory with: banana seed NAME")
+        lines.append(f"  {n}: {len(read(n))} notes" + (", and a section that banana init adds to CLAUDE.md" if section(n) else ""))
+    lines.append("Write one into the memory by hand with: banana seed NAME")
     return "\n".join(lines)

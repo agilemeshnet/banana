@@ -370,6 +370,11 @@ if "$REPO/bin/banana" doctor; then
 Banana is installed. Next:
   $REPO/bin/banana init ~/banana-home     (choose any folder; it asks three questions)
   cd ~/banana-home && claude
+
+Every Banana starts from the Foundation: a short set of principles, kept as dated notes, and a
+"How you think" section in its rules. The assistant may outgrow any of them by superseding it,
+and the history stays. Nothing of yours is in it. To start with nothing instead:
+  $REPO/bin/banana init ~/banana-home --empty
 DONE_END
 else
   [ "$OLLAMA_OK" = "1" ] || exit 2

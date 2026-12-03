@@ -33,7 +33,9 @@ CURRENT = """p.status = 'current' AND NOT EXISTS { (:Passage)-[:SUPERSEDES]->(p)
 #            it is the nearest note to the question or within FOUNDATION_MARGIN of the nearest.
 #            They are written in general words, so they sit fairly near to almost any question;
 #            without the margin a small memory would answer "when do the tomatoes go out" with
-#            one tomato note and four principles.
+#            one tomato note and four principles. In 4D they also take no part in the vote that
+#            orders the assistant's own notes; they are admitted by this rule only afterwards,
+#            behind every own note that is nearer (recall4d.admit).
 # Searches that name what they want (--words, --recent, --topic, --kind, 4d slice, --layer
 # foundation) show them like any other note.
 UNPROMPTED_SKIP = ("foundation",)

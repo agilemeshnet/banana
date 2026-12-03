@@ -2,7 +2,9 @@
 
 Copies the rule file, the Claude Code settings (hooks, permission to run banana, Claude
 Code's own file memory switched off) and the skills (dream, bookend, recall) into the folder,
-and writes the assistant's identity into the graph as notes. Nothing personal is ever written into the Banana repo itself.
+and writes the assistant's identity into the graph as notes. Then it plants the Foundation
+(seed.DEFAULT): its notes into the graph, and its "How you think" section into the folder's
+CLAUDE.md. --empty leaves both out. Nothing personal is ever written into the Banana repo itself.
 """
 import json
 import sys
@@ -15,6 +17,11 @@ TEMPLATES = config.REPO / "templates"
 Q_IDENTITY = f"""
 MATCH (p:Passage) WHERE p.kind = 'identity' AND p.title = $title AND {recall.CURRENT}
 RETURN p.id AS id, p.text AS text LIMIT 1
+"""
+
+Q_SEEDED = f"""
+MATCH (p:Passage) WHERE p.source_file STARTS WITH 'seed/' AND {recall.CURRENT}
+RETURN count(p) AS n
 """
 
 
@@ -110,12 +117,22 @@ def init(client, folder: str, name=None, user=None, purpose=None, force: bool = 
     if purpose.strip():
         print(f"identity: what I am for {write_identity(client, 'What I am for', purpose.strip())}")
     if seed_name:
-        # Optional, and only when asked for: the seed's section goes into the user's rule file
-        # (never into a template here) and its notes go into the graph. Both are safe to repeat.
+        # The Foundation unless --seed named another: the seed's section goes into the user's rule
+        # file (never into a template here) and its notes go into the graph. Both are safe to repeat.
         from . import seed
         text = seed.section(seed_name)
         if text:
             print(f"seed {seed_name}: section in {target / 'CLAUDE.md'} {add_section(target / 'CLAUDE.md', fill(text, mapping))}")
         print(seed.plant_text(client, seed_name))
+    else:
+        # --empty: no seed. Nothing is ever deleted, so a memory that already holds seeded notes
+        # (from an earlier init, or banana seed) keeps them, and init says so rather than let it pass.
+        have = client.run(Q_SEEDED, read_only=True)[0]["n"]
+        if have:
+            print(f"no seed planted (--empty), but this memory already holds {have} seeded note"
+                  f"{'' if have == 1 else 's'} from before. --empty removes nothing: Banana never deletes. "
+                  "To start with nothing at all, see \"Backing up, and starting again\" in the README.")
+        else:
+            print("no seed planted (--empty): the memory starts with nothing but the answers above.")
     print(f"\n{name} is ready. Start it with:\n  cd {shell_quote(str(target))} && claude")
     return 0 if not blocked else 2

@@ -23,7 +23,7 @@ import re
 from . import config, embed, scrub
 
 KINDS = ["fact", "decision", "preference", "correction", "identity", "event", "summary", "idea",
-         "foundation"]      # foundation: a principle from an optional seed (seed.py)
+         "foundation"]      # foundation: a principle from the Foundation, which banana init plants (seed.py)
 PRECISIONS = ["second", "minute", "day", "month", "year", "unknown"]
 TIME_VERSION = 1
 

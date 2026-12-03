@@ -1,10 +1,10 @@
 """The banana command.
 
-  banana init [FOLDER] [--seed NAME]       set up a folder: rule file, hooks, skills, identity in the graph
+  banana init [FOLDER] [--empty]           set up a folder, starting from the Foundation; --empty: from nothing
   banana remember "text" --when WHEN       write a note (WHEN: now, 2026-03-01, 2026-03, unknown)
   banana supersede ID "text" --when WHEN   replace a note with a corrected one; the old one is kept
   banana recall "question" [--history]     read notes back by meaning
-  banana seed [NAME]                       an optional inheritance of notes (foundation); adds nothing twice
+  banana seed [NAME]                       plant a seed's notes (foundation; init does this); adds nothing twice
   banana wake                              the grounding printed at the start of a session
   banana 4d ask "question"                 4D recall: grouped by meaning, dated, the settled answer first
   banana 4d back "question"                the working answer, then back through what came before it
@@ -27,6 +27,15 @@ import json
 import sys
 
 from . import __version__, config
+
+INIT_TEXT = """Set up a folder for the assistant: its rule file (CLAUDE.md), the Claude Code settings that
+connect the hooks, three skills, and its identity in the graph.
+
+Every Banana starts from the Foundation: a short set of principles, kept as dated notes, and a
+"How you think" section in CLAUDE.md. The assistant may outgrow any of them by superseding it,
+and the history stays. Nothing of yours is in it. To start with nothing: banana init FOLDER --empty
+
+Running init again adds nothing twice."""
 
 
 def _client():
@@ -194,11 +203,17 @@ def cmd_cypher(a) -> int:
 def cmd_init(a) -> int:
     from . import init_folder as setup
     from . import seed
-    if a.seed:
-        seed.folder(a.seed)               # an unknown seed stops init before anything is written
+    # Every Banana starts from a seed, the Foundation unless --seed names another; --empty starts
+    # with none. Both checks below stop init before anything is written.
+    if a.empty and a.seed:
+        raise seed.SeedError("Choose one: --empty starts the memory with nothing, --seed NAME starts it "
+                             "from that seed. Nothing was written.")
+    seed_name = None if a.empty else (a.seed or seed.DEFAULT)
+    if seed_name:
+        seed.folder(seed_name)            # an unknown seed is refused here
     with _client() as c:
         return setup.init(c, a.folder, name=a.name, user=a.user, purpose=a.purpose, force=a.force,
-                          seed_name=a.seed)
+                          seed_name=seed_name)
 
 
 def cmd_seed(a) -> int:
@@ -331,17 +346,20 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("query")
     p.set_defaults(fn=cmd_cypher)
 
-    p = sub.add_parser("init", help="set up a folder for the assistant")
+    p = sub.add_parser("init", help="set up a folder for the assistant, starting from the Foundation",
+                       description=INIT_TEXT, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("folder", nargs="?", default=".")
     p.add_argument("--name", help="the assistant's name (default: Banana)")
     p.add_argument("--user", help="who it works with")
     p.add_argument("--purpose", help="what it is for")
     p.add_argument("--force", action="store_true", help="replace an existing CLAUDE.md, settings.json and skills")
-    p.add_argument("--seed", metavar="NAME", help="also start from a seed (foundation): its notes, and its "
-                                                  "section in CLAUDE.md. Without this the memory starts empty")
+    p.add_argument("--empty", action="store_true", help="start with nothing: no Foundation notes and no "
+                                                        "'How you think' section in CLAUDE.md. Not with --seed")
+    p.add_argument("--seed", metavar="NAME", help="the seed to start from: its notes, and its section in "
+                                                  "CLAUDE.md (default: foundation)")
     p.set_defaults(fn=cmd_init)
 
-    p = sub.add_parser("seed", help="write an optional seed of notes into the memory")
+    p = sub.add_parser("seed", help="write a seed's notes into the memory (banana init plants the Foundation already)")
     p.add_argument("name", nargs="?", help="the seed (foundation); leave off to list the seeds")
     p.set_defaults(fn=cmd_seed)
 

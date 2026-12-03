@@ -1,7 +1,8 @@
 # Banana
 
-A memory for AI assistants that lives in a graph on your own computer. It starts empty and
-learns from its first conversation.
+A memory for AI assistants that lives in a graph on your own computer. It starts from the
+Foundation, a short set of principles with nothing of yours in it, and learns everything else
+from its first conversation on.
 
 **It depends on the harness, not the model.** The memory itself is a small database on your
 computer and one command, `banana`, so any assistant that can run a command can remember and
@@ -52,9 +53,14 @@ tools it uses) running on a replaceable model. The pattern is the vortex and the
 water. That one line is why Banana never deletes, dates every note twice, keeps a graph and not
 files, and never calls a language model. [docs/FOUNDATION.md](docs/FOUNDATION.md) gives the
 reasoning, and for each principle the code and the test that carry it, and says plainly what is
-not built. Banana starts empty. To start an assistant with this standpoint as its first notes,
-which it may outgrow by correcting them: `bin/banana init ~/banana-home --seed foundation`, or
-`bin/banana seed foundation` for a memory that already exists.
+not built.
+
+Every Banana starts from this standpoint, the Foundation: a short set of principles, kept as
+dated notes in the memory, and a "How you think" section in the assistant's rules. `banana init`
+puts both in. The assistant may outgrow any of them by superseding it, and the history stays.
+Nothing of yours is in it at the start. To start with nothing instead:
+`bin/banana init ~/banana-home --empty`. To add the notes to a memory that does not have them,
+such as one made with `--empty`: `bin/banana seed foundation`.
 
 ## What you need
 
@@ -93,8 +99,15 @@ You do not need Docker, Homebrew or an administrator password.
        bin/banana init ~/banana-home
 
    It asks three questions: the assistant's name, who it will work with, and what it is for.
-   The answers go into the graph as its first notes. The folder gets a rule file (`CLAUDE.md`),
-   the Claude Code settings that connect the hooks, and three skills in `.claude/skills`.
+   The answers go into the graph as its first notes. Beside them it plants the Foundation, a
+   short set of principles kept as dated notes (see "The idea behind it"); nothing of yours is
+   in them. The folder gets a rule file (`CLAUDE.md`) with a "How you think" section from the
+   Foundation, the Claude Code settings that connect the hooks, and three skills in
+   `.claude/skills`. To start with nothing instead, no principles and no section:
+
+       bin/banana init ~/banana-home --empty
+
+   Running init again adds nothing twice.
 
 4. Start talking:
 
@@ -133,7 +146,7 @@ You can run the same commands by hand to see exactly what it sees:
 | `banana vista status`, `mint`, `assign` | The blobs of notes that sit together in meaning. |
 | `banana landmark add`, `list`, `check`, `link` | The register of dated events. |
 | `banana times` | How your notes are dated. |
-| `banana seed foundation` | Optional: write the Foundation's principles into the memory as notes. Run twice, it adds nothing. |
+| `banana seed foundation` | Write the Foundation's notes into a memory that does not have them yet, such as one made with `init --empty`. `banana init` plants them already. Run twice, it adds nothing. |
 | `banana wake` | Print what the assistant is told at the start of a session. |
 | `banana doctor` | Check that everything works. |
 | `banana db start`, `stop`, `status` | Start, stop or check the database. |
@@ -343,10 +356,10 @@ with only Apple's Python on the PATH:
 To test on Apple's Python 3.9 itself (everything except the 4D layer), keep the installer from
 fetching a newer one: `BANANA_PYTHON=/usr/bin/python3 BANANA_RUNTIME=... ./install.sh`.
 
-`tests/seed.sh` exercises the optional seed: that nothing is seeded unless asked, that the
-seeded notes are found by the right questions and stay out of the way of ordinary ones, that
-seeding twice adds nothing, and that every file and test named in `docs/FOUNDATION.md` exists.
-It needs a fresh, empty runtime too (with or without the 4D layer):
+`tests/seed.sh` exercises the Foundation: that `banana init` plants it and `--empty` does not,
+that the seeded notes are found by the right questions and stay out of the way of ordinary
+ones, that seeding or running init twice adds nothing, and that every file and test named in
+`docs/FOUNDATION.md` exists. It needs a fresh, empty runtime too (with or without the 4D layer):
 
     BANANA_RUNTIME=/tmp/banana-test-seed ./install.sh
     BANANA_RUNTIME=/tmp/banana-test-seed tests/seed.sh /tmp/banana-test-seed-work

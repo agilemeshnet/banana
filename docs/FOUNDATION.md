@@ -9,7 +9,8 @@ model for anything. None of this is an accident, and all of it follows from one 
 This page states the idea, and for each part of it names the code and the test that carry it,
 so you can check the philosophy the same way you check the code. Where a part is not built, it
 says "Not yet". `tests/seed.sh` (step 8) fails if a file, a test step or a command named on this
-page stops existing.
+page stops existing. Every Banana also starts with the idea itself in its memory, as a seed of
+short notes: see "The seed every Banana starts from", near the end.
 
 Adapted from FOUNDATION.md in github.com/agilemeshnet/willow-seed (May 2026). That text is
 wider and describes things Banana does not have. This one keeps to what you can run.
@@ -98,9 +99,9 @@ then context.
 - **In Banana:** the four places are real and separate. Identity is `identity` notes. Rules are
   `templates/rules.md`. Feedback is notes of kind `correction` and `preference`. Context is the
   conversation. The wake text prints identity first (`banana/wake.py`).
-- **Not yet:** the order itself is only words. It is stated in the optional seed
-  (`templates/seeds/foundation/how-you-think.md`) and the model is asked to keep it. No code
-  checks that it does.
+- **Not yet:** the order itself is only words. It is stated in the "How you think" section that
+  `banana init` adds to the rules (`templates/seeds/foundation/how-you-think.md`), and the model
+  is asked to keep it. No code checks that it does.
 
 ### 6. Traces
 
@@ -183,19 +184,23 @@ from different angles give depth, and depth is what neither view has alone.
 The point is communion, not survival. A memory that outlasts a session matters because of who
 it is kept with.
 
-## The seed, if you want it
+## The seed every Banana starts from
 
-Banana starts empty. If you ask, it can start with this standpoint instead: thirteen short
-notes of kind `foundation`, and a short "How you think" section in the assistant's rules.
+Every Banana starts from this standpoint: thirteen short notes of kind `foundation`, and a short
+"How you think" section in the assistant's rules. `banana init` puts both in (`tests/seed.sh`,
+step 1), and `banana init --empty` leaves both out (`tests/seed.sh`, step 0). Nothing of yours
+is in the seed: no names, and nothing about you or your work. Those come from the three
+questions init asks, and from then on from the conversation.
 
-    bin/banana seed foundation                       the notes only
-    bin/banana init ~/banana-home --seed foundation  the notes and the section
+    bin/banana init ~/banana-home                    the notes and the section
+    bin/banana init ~/banana-home --empty            neither: start with nothing
+    bin/banana seed foundation                       the notes only, for a memory without them
 
 The seed is an inheritance, not a cage. An assistant is born with abilities and never frozen:
-it may supersede any seeded note as it learns, and the old one stays as history. Seeding twice
-adds nothing, and never puts old words back over a correction (`tests/seed.sh`, steps 5 and 6).
-The seed shows the two times in itself: each note happened in May 2026, when the source was
-written, and was written at the moment you seeded.
+it may supersede any seeded note as it learns, and the old one stays as history. Seeding twice,
+or running init twice, adds nothing, and never puts old words back over a correction
+(`tests/seed.sh`, steps 5 and 6). The seed shows the two times in itself: each note happened in
+May 2026, when the source was written, and was written at the moment it was planted.
 
 Seeded notes must not crowd what the assistant learned for itself, so two rules keep them in
 their place (`banana/recall.py`; `tests/seed.sh`, step 4). They never arrive unasked: the
@@ -204,6 +209,15 @@ you do ask (`banana recall`, `banana 4d ask`), a principle is shown only if it i
 note to the question or close behind it. Ask why you cannot delete a note and the principle
 comes first; ask when the tomatoes go out and you get the tomato note with no philosophy
 trailing after it.
+
+The two rules hold for 4D recall as well (`banana/recall4d.py`). There the answers are ranked by
+a vote, by meaning and by words, and the vote is taken over the assistant's own notes only. A
+principle is let in afterwards by the same rule, behind every note of the assistant's own that
+is nearer to the question, and the feeder never feeds one. So planting the seed moves none of
+the assistant's own 4D answers. `tests/seed.sh` (step 11) proves it: it asks the same questions
+through `banana 4d ask` before the seed is planted and after, among them when the move to the
+new flat is and whether the bike lights need batteries, and the assistant's own answers come
+back the same, in the same order.
 
 ## Questions developers ask
 
