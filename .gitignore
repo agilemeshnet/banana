@@ -1,0 +1,9 @@
+# Runtime files and local settings stay out of the repo
+.cleanroom/
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.DS_Store
