@@ -44,6 +44,17 @@ yet" at the end.
 - **It talks.** The first sentence of each reply is spoken with your Mac's own voice. You talk
   back with the Mac's dictation.
 
+## The idea behind it
+
+An assistant is a persistent pattern (who it is, what it remembers, the rules it keeps, the
+tools it uses) running on a replaceable model. The pattern is the vortex and the model is the
+water. That one line is why Banana never deletes, dates every note twice, keeps a graph and not
+files, and never calls a language model. [docs/FOUNDATION.md](docs/FOUNDATION.md) gives the
+reasoning, and for each principle the code and the test that carry it, and says plainly what is
+not built. Banana starts empty. To start an assistant with this standpoint as its first notes,
+which it may outgrow by correcting them: `bin/banana init ~/banana-home --seed foundation`, or
+`bin/banana seed foundation` for a memory that already exists.
+
 ## What you need
 
 - A Mac (Apple silicon or Intel).
@@ -121,6 +132,7 @@ You can run the same commands by hand to see exactly what it sees:
 | `banana vista status`, `mint`, `assign` | The blobs of notes that sit together in meaning. |
 | `banana landmark add`, `list`, `check`, `link` | The register of dated events. |
 | `banana times` | How your notes are dated. |
+| `banana seed foundation` | Optional: write the Foundation's principles into the memory as notes. Run twice, it adds nothing. |
 | `banana wake` | Print what the assistant is told at the start of a session. |
 | `banana doctor` | Check that everything works. |
 | `banana db start`, `stop`, `status` | Start, stop or check the database. |
@@ -330,6 +342,14 @@ with only Apple's Python on the PATH:
 To test on Apple's Python 3.9 itself (everything except the 4D layer), keep the installer from
 fetching a newer one: `BANANA_PYTHON=/usr/bin/python3 BANANA_RUNTIME=... ./install.sh`.
 
+`tests/seed.sh` exercises the optional seed: that nothing is seeded unless asked, that the
+seeded notes are found by the right questions and stay out of the way of ordinary ones, that
+seeding twice adds nothing, and that every file and test named in `docs/FOUNDATION.md` exists.
+It needs a fresh, empty runtime too (with or without the 4D layer):
+
+    BANANA_RUNTIME=/tmp/banana-test-seed ./install.sh
+    BANANA_RUNTIME=/tmp/banana-test-seed tests/seed.sh /tmp/banana-test-seed-work
+
 Only one test runtime can run at a time, because they share the same two ports: stop one
 (`BANANA_RUNTIME=... bin/banana db stop`) before starting another.
 
@@ -338,7 +358,12 @@ Only one test runtime can run at a time, because they share the same two ports: 
 - An export command.
 - A lattice is still minted by hand, and an engram is composed only when the assistant (in a
   dream) or you decide a discussion has settled.
-- A shadow run that compares 4D recall with plain recall as you talk.
+- A shadow run that compares 4D recall with plain recall as you talk. It is a later stage.
+- An adapter for Codex, the next harness planned. It is a later stage too; until then the
+  automatic wiring is for Claude Code only.
+- The parts of the Foundation that are only ideas so far: confidence and re-check times on
+  notes, weights on links, sharing between assistants, helpers with a memory of their own.
+  [docs/FOUNDATION.md](docs/FOUNDATION.md) marks each one "Not yet".
 - Windows and Linux installers.
 
 ## Licence

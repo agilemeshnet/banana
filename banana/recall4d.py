@@ -27,6 +27,9 @@ WINDOW: today | yesterday | "yesterday 6pm" | "3 Dec" | "3 Dec 12:00-14:00" | "N
 LAYERS: notes, engram, diary and conversation (slice), or a kind of note: fact, decision, ...
 A session summary (kind summary) is a log, not an answer: ask, back and the feeder leave it out
 unless it is asked for with --layer summary. Slice shows it in its place in time.
+A seeded principle (kind foundation) answers when it is the nearest hit in meaning or close
+behind it; otherwise ask and back leave it out, unless it is asked for with --layer foundation.
+The feeder never feeds one. Slice shows it in its place in time.
 
 With no lattice the notes are simply not grouped; with no engram nothing leads but the notes
 themselves; with an empty memory every command says so plainly.
@@ -356,6 +359,15 @@ def answers(items, layers=None):
     if layers and "summary" in layers:
         return items
     return [x for x in items if not (x["type"] == "note" and x.get("nkind") == "summary")]
+
+
+def uncrowd(items, arm, layers=None):
+    """A seeded principle may answer only when it is the nearest hit in meaning or close behind
+    it (plain.FOUNDATION_MARGIN), unless it was asked for by name (--layer foundation)."""
+    if layers and set(layers) & set(plain.UNPROMPTED_SKIP):
+        return items
+    return plain.uncrowd(items, score=lambda x: arm.scores.get(x.get("event_id"), 0.0),
+                         kind=lambda x: x.get("nkind") if x["type"] == "note" else None)
 
 
 def in_window(x, window, unknown):
@@ -697,7 +709,7 @@ def cmd_ask(client, a) -> str:
     wide = max(a.limit * 8, 60) if window or a.layer else max(a.limit * 5, 40)
     events, note = fused(store, words, arm, a.question, wide)
     items = [x for x in enrich(gc, events) if in_layers(x, a.layer) and in_window(x, window, a.unknown)]
-    groups = resolve(gc, answers(items, a.layer), arm.qvec, a.limit)
+    groups = resolve(gc, uncrowd(answers(items, a.layer), arm, a.layer), arm.qvec, a.limit)
     out = []
     chars = render(gc, groups, a, now, out)
     if not groups:
@@ -715,7 +727,7 @@ def cmd_back(client, a) -> str:
     if words is None:
         return f"{head}\n\n{EMPTY}"
     events, note = fused(store, words, arm, a.question, 40)
-    groups = resolve(gc, answers(enrich(gc, events), a.layer), arm.qvec, 1)
+    groups = resolve(gc, uncrowd(answers(enrich(gc, events), a.layer), arm, a.layer), arm.qvec, 1)
     if not groups:
         return f"{head}\n\nNothing found."
     g = groups[0]
@@ -938,7 +950,9 @@ def feed(client, prompt: str, k: int = 3, floor: float = 0.0, timeout: float = 4
     events, note = fused(store, words, arm, prompt, 40)
     if note:                               # the embedder is down: let the hook fall back
         raise embed.EmbedError(note)
-    groups = resolve(gc, answers([x for x in enrich(gc, events) if x["type"] == "note"]), arm.qvec, k)
+    notes = [x for x in enrich(gc, events)
+             if x["type"] == "note" and x.get("nkind") not in plain.UNPROMPTED_SKIP]   # no seeded principles unasked
+    groups = resolve(gc, answers(notes), arm.qvec, k)
     lines = []
     for g in groups:
         top = g["hits"][0]

@@ -75,7 +75,7 @@ def session_start(payload: dict) -> int:
             parts += ["\n## Checkpoint written just before the compaction", str(cp["notes"])[:1500]]
         if topic:
             try:
-                rows = recall.by_meaning(c, topic, k=4, timeout=8.0)
+                rows = recall.by_meaning(c, topic, k=4, timeout=8.0, skip=recall.UNPROMPTED_SKIP)
                 if rows:
                     parts += ["\n## Notes nearest to what was being discussed",
                               "\n".join(feeder_line(r, 300) for r in rows)]
@@ -129,7 +129,7 @@ def feed(prompt: str, turn: int) -> str:
             transcript.log_event("UserPromptSubmit", {}, status="4d-feeder-fell-back",
                                  error=f"{type(e).__name__}: {e}"[:200])
     with GraphClient(timeout=3.0) as c:
-        rows = recall.by_meaning(c, prompt[:500], k=3, timeout=4.0)
+        rows = recall.by_meaning(c, prompt[:500], k=3, timeout=4.0, skip=recall.UNPROMPTED_SKIP)
     rows = [r for r in rows if (r.get("score") or 0) >= floor]
     if not rows:
         return ""

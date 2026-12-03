@@ -1,9 +1,10 @@
 """The banana command.
 
-  banana init [FOLDER]                     set up a folder: rule file, hooks, skills, identity in the graph
+  banana init [FOLDER] [--seed NAME]       set up a folder: rule file, hooks, skills, identity in the graph
   banana remember "text" --when WHEN       write a note (WHEN: now, 2026-03-01, 2026-03, unknown)
   banana supersede ID "text" --when WHEN   replace a note with a corrected one; the old one is kept
   banana recall "question" [--history]     read notes back by meaning
+  banana seed [NAME]                       an optional inheritance of notes (foundation); adds nothing twice
   banana wake                              the grounding printed at the start of a session
   banana 4d ask "question"                 4D recall: grouped by meaning, dated, the settled answer first
   banana 4d back "question"                the working answer, then back through what came before it
@@ -184,8 +185,23 @@ def cmd_cypher(a) -> int:
 
 def cmd_init(a) -> int:
     from . import init_folder as setup
+    from . import seed
+    if a.seed:
+        seed.folder(a.seed)               # an unknown seed stops init before anything is written
     with _client() as c:
-        return setup.init(c, a.folder, name=a.name, user=a.user, purpose=a.purpose, force=a.force)
+        return setup.init(c, a.folder, name=a.name, user=a.user, purpose=a.purpose, force=a.force,
+                          seed_name=a.seed)
+
+
+def cmd_seed(a) -> int:
+    from . import seed
+    if not a.name:
+        print(seed.list_text())
+        return 0
+    seed.folder(a.name)
+    with _client() as c:
+        print(seed.plant_text(c, a.name))
+    return 0
 
 
 def cmd_say(a) -> int:
@@ -313,7 +329,13 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--user", help="who it works with")
     p.add_argument("--purpose", help="what it is for")
     p.add_argument("--force", action="store_true", help="replace an existing CLAUDE.md, settings.json and skills")
+    p.add_argument("--seed", metavar="NAME", help="also start from a seed (foundation): its notes, and its "
+                                                  "section in CLAUDE.md. Without this the memory starts empty")
     p.set_defaults(fn=cmd_init)
+
+    p = sub.add_parser("seed", help="write an optional seed of notes into the memory")
+    p.add_argument("name", nargs="?", help="the seed (foundation); leave off to list the seeds")
+    p.set_defaults(fn=cmd_seed)
 
     p = sub.add_parser("say", help="test the voice")
     p.add_argument("words")
@@ -333,7 +355,7 @@ def main(argv=None) -> int:
     if not getattr(a, "fn", None):
         ap.print_help()
         return 1
-    friendly = ("GateError", "NoteError", "EmbedError", "EngramError", "TimeError", "VistaError", "Recall4DError")
+    friendly = ("GateError", "NoteError", "EmbedError", "EngramError", "TimeError", "VistaError", "Recall4DError", "SeedError")
     try:
         # a group typed without its second word falls back to its read-only default
         a.action = getattr(a, "action", None) or {"engram": "list", "vista": "status", "landmark": "list"}.get(a.cmd)

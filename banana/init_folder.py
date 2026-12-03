@@ -52,7 +52,21 @@ def write_identity(client, title: str, text: str) -> str:
     return "written"
 
 
-def init(client, folder: str, name=None, user=None, purpose=None, force: bool = False) -> int:
+def add_section(path: Path, text: str) -> str:
+    """Add a seed's rules section to the end of the user's rule file, once."""
+    heading = next((line.strip() for line in text.splitlines() if line.startswith("## ")), "")
+    try:
+        have = path.read_text(encoding="utf-8")
+    except OSError:
+        return "not added: there is no rule file"
+    if heading and heading in have:
+        return "already there"
+    path.write_text(have.rstrip("\n") + "\n\n" + text.strip() + "\n", encoding="utf-8")
+    return "added"
+
+
+def init(client, folder: str, name=None, user=None, purpose=None, force: bool = False,
+         seed_name=None) -> int:
     target = Path(folder).expanduser().resolve()
     if config.REPO == target or config.REPO in target.parents:
         print("Choose a folder outside the Banana repo: the assistant's own folder holds your settings.")
@@ -95,5 +109,13 @@ def init(client, folder: str, name=None, user=None, purpose=None, force: bool = 
         print(f"identity: who I work with {write_identity(client, 'Who I work with', user.strip())}")
     if purpose.strip():
         print(f"identity: what I am for {write_identity(client, 'What I am for', purpose.strip())}")
+    if seed_name:
+        # Optional, and only when asked for: the seed's section goes into the user's rule file
+        # (never into a template here) and its notes go into the graph. Both are safe to repeat.
+        from . import seed
+        text = seed.section(seed_name)
+        if text:
+            print(f"seed {seed_name}: section in {target / 'CLAUDE.md'} {add_section(target / 'CLAUDE.md', fill(text, mapping))}")
+        print(seed.plant_text(client, seed_name))
     print(f"\n{name} is ready. Start it with:\n  cd {shell_quote(str(target))} && claude")
     return 0 if not blocked else 2

@@ -7,7 +7,8 @@
   banana recall --topic garden                    current notes about a topic
 
 The question is embedded and the vector index finds the nearest notes. Superseded notes are
-left out unless --history asks for them. If the embedder is down, recall falls back to a
+left out unless --history asks for them. A seeded principle (kind foundation) is shown only when
+it is the nearest note or close behind it (see FOUNDATION_MARGIN). If the embedder is down, recall falls back to a
 search by words and says so.
 """
 import re
@@ -24,9 +25,33 @@ FIELDS = """p.id AS id, coalesce(p.title, '') AS title, p.text AS text, p.kind A
 CURRENT = """p.status = 'current' AND NOT EXISTS { (:Passage)-[:SUPERSEDES]->(p) }
   AND coalesce(p.kind, '') <> 'frontmatter'"""
 
+# Seeded principles (kind foundation) must never crowd what the assistant learned for itself.
+# Two rules keep them in their place:
+#   unasked  they are left out of what arrives by itself: the feeder, the notes fed after a
+#            compaction, and the "most recent notes" of the wake text;
+#   asked    in recall by meaning and in 4D ask and back, a seeded principle is shown only when
+#            it is the nearest note to the question or within FOUNDATION_MARGIN of the nearest.
+#            They are written in general words, so they sit fairly near to almost any question;
+#            without the margin a small memory would answer "when do the tomatoes go out" with
+#            one tomato note and four principles.
+# Searches that name what they want (--words, --recent, --topic, --kind, 4d slice, --layer
+# foundation) show them like any other note.
+UNPROMPTED_SKIP = ("foundation",)
+FOUNDATION_MARGIN = 0.08      # in the index's score, where 1.0 is the same meaning and 0.5 is unrelated
+
+
+def uncrowd(rows: list, score=None, kind=None) -> list:
+    """Drop seeded principles that are well behind the nearest hit. Order is kept."""
+    score = score or (lambda r: r.get("score") or 0.0)
+    kind = kind or (lambda r: r.get("kind"))
+    if not rows:
+        return rows
+    best = max(score(r) for r in rows)
+    return [r for r in rows if kind(r) not in UNPROMPTED_SKIP or score(r) >= best - FOUNDATION_MARGIN]
+
 Q_DENSE = f"""
 CALL db.index.vector.queryNodes('passage_embedding', $pool, $v) YIELD node AS p, score
-WHERE {CURRENT}
+WHERE {CURRENT} AND NOT coalesce(p.kind, '') IN $skip
 RETURN {FIELDS}, score
 ORDER BY score DESC LIMIT $k
 """
@@ -40,7 +65,7 @@ ORDER BY score DESC LIMIT $k
 
 Q_RECENT = f"""
 MATCH (p:Passage)
-WHERE {CURRENT} AND ($kind IS NULL OR p.kind = $kind)
+WHERE {CURRENT} AND ($kind IS NULL OR p.kind = $kind) AND NOT coalesce(p.kind, '') IN $skip
 RETURN {FIELDS}, null AS score
 ORDER BY p.written_at DESC LIMIT $k
 """
@@ -83,9 +108,12 @@ def lucene(question: str) -> str:
     return " OR ".join(dict.fromkeys(words))
 
 
-def by_meaning(client, question: str, k: int = 5, timeout: float = 60.0) -> list:
+def by_meaning(client, question: str, k: int = 5, timeout: float = 60.0, skip=()) -> list:
+    """skip: kinds of note to leave out. Asked recall leaves nothing out; the feeder leaves out
+    UNPROMPTED_SKIP."""
     v = embed.embed([question], embed.QUERY_PREFIX, timeout=timeout)[0]
-    return client.run(Q_DENSE, {"v": v, "k": k, "pool": max(20, k * 4)}, read_only=True)
+    return client.run(Q_DENSE, {"v": v, "k": k, "pool": max(20, k * 4) + (20 if skip else 0),
+                                "skip": list(skip)}, read_only=True)
 
 
 def by_words(client, question: str, k: int = 5) -> list:
@@ -93,8 +121,8 @@ def by_words(client, question: str, k: int = 5) -> list:
     return client.run(Q_WORDS, {"lucene": q, "k": k}, read_only=True) if q else []
 
 
-def recent(client, k: int = 5, kind=None) -> list:
-    return client.run(Q_RECENT, {"k": k, "kind": kind}, read_only=True)
+def recent(client, k: int = 5, kind=None, skip=()) -> list:
+    return client.run(Q_RECENT, {"k": k, "kind": kind, "skip": list(skip)}, read_only=True)
 
 
 def by_topic(client, topic: str, k: int = 20) -> list:
@@ -145,7 +173,7 @@ def ask(client, question: str, k: int = 5, words: bool = False, with_history: bo
         rows, how = by_words(client, question, k), "by words"
     else:
         try:
-            rows, how = by_meaning(client, question, k), "by meaning"
+            rows, how = uncrowd(by_meaning(client, question, k * 3 + 10))[:k], "by meaning"
         except embed.EmbedError as e:
             rows, how = by_words(client, question, k), "by words"
             note = f"\n(The embedder is not answering, so this is a search by words. {e})"

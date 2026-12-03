@@ -22,7 +22,8 @@ import re
 
 from . import config, embed
 
-KINDS = ["fact", "decision", "preference", "correction", "identity", "event", "summary", "idea"]
+KINDS = ["fact", "decision", "preference", "correction", "identity", "event", "summary", "idea",
+         "foundation"]      # foundation: a principle from an optional seed (seed.py)
 PRECISIONS = ["second", "minute", "day", "month", "year", "unknown"]
 TIME_VERSION = 1
 
@@ -213,10 +214,13 @@ def clean_topics(topics):
     return out
 
 
-def remember(client, text, when, title=None, kind="fact", precision=None, topics=None) -> dict:
-    note = build(text, when, title=title, kind=kind, precision=precision)
+def remember(client, text, when, title=None, kind="fact", precision=None, topics=None,
+             source_file=None, writer=None) -> dict:
+    """Write one note. writer is the label of who wrote it (default: the assistant, config.AGENT);
+    a seed passes its own name, so a seeded note can always be told from a learned one."""
+    note = build(text, when, title=title, kind=kind, precision=precision, source_file=source_file)
     embedded = with_embedding(note)
-    client.run(Q_CREATE, {"id": note["id"], "props": note["props"], "agent": config.AGENT})
+    client.run(Q_CREATE, {"id": note["id"], "props": note["props"], "agent": writer or config.AGENT})
     topics = clean_topics(topics)
     if topics:
         client.run(Q_TOPICS, {"id": note["id"], "topics": topics, "scope": config.SCOPE,

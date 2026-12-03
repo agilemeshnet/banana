@@ -48,7 +48,7 @@ N="$(count "MATCH (n) WHERE n:Passage OR n:Engram OR n:Vista OR n:VistaLattice O
 
 echo "--- 0. the runtime: version, doctor, and the Python it runs on"
 run --version; echo "$OUT"
-expect "the version is 0.4.0" "banana 0.4.0" "$OUT"
+expect "the version is 0.5.0" "banana 0.5.0" "$OUT"
 run doctor; echo "$OUT" | grep -E "Python|4D|All good|problem"
 expect "doctor: the recall engine imports" "the recall engine imports (willow-substrate" "$OUT"
 expect "doctor is all green on an empty memory" "All good." "$OUT"

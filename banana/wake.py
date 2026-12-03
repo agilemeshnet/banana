@@ -19,6 +19,11 @@ MATCH (p:Passage)
 RETURN count(p) AS total, sum(CASE WHEN p.status = 'current' THEN 1 ELSE 0 END) AS current
 """
 
+Q_FOUNDATION = f"""
+MATCH (p:Passage) WHERE p.kind = 'foundation' AND {recall.CURRENT}
+RETURN count(p) AS n
+"""
+
 Q_CHECKPOINT = """
 MATCH (d:DiaryEntry) WHERE d.kind = 'checkpoint'
 RETURN d.action AS action, d.notes AS notes, d.ts AS ts, d.session_id AS session_id
@@ -122,7 +127,7 @@ def text(client, recent_n: int = 8, budget: int = 1500, session_id: str = "") ->
             lines += got
         except Exception:
             pass
-    rows = [r for r in recall.recent(client, recent_n + len(identity) + 1)
+    rows = [r for r in recall.recent(client, recent_n + len(identity) + 1, skip=recall.UNPROMPTED_SKIP)
             if r["kind"] != "identity" and r["id"] != shown][:recent_n]
     if rows:
         lines.append(f"\n## Most recent notes ({counts['current']} current, {total} in all)")
@@ -136,6 +141,11 @@ def text(client, recent_n: int = 8, budget: int = 1500, session_id: str = "") ->
             if used > budget:
                 break
             lines.append(line)
+    seeded = client.run(Q_FOUNDATION, read_only=True)[0]["n"]
+    if seeded:
+        lines.append(f"\nYou also carry {seeded} foundation note{'' if seeded == 1 else 's'}: the standpoint you "
+                     "were seeded with, yours to outgrow by superseding. They are not listed here; "
+                     "recall finds them when you ask why.")
     lines.append("\nFor anything else, ask your memory: banana recall \"your question\"")
     return "\n".join(lines)
 

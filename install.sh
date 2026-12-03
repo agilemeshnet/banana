@@ -190,7 +190,8 @@ ln -sfn "$NEO4J_DIR" "$RUNTIME/neo4j"
 say_step "Settings"
 ENV_FILE="$RUNTIME/.env"
 if [ ! -f "$ENV_FILE" ]; then
-  PASSWORD="$("$PYTHON" -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  # Letters and digits only: a password that begins with "-" is read by neo4j-admin as an option.
+  PASSWORD="$("$PYTHON" -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(32)))')"
   umask 077
   sed -e "s|^BANANA_DB_PASSWORD=.*|BANANA_DB_PASSWORD=${PASSWORD}|" \
       -e "s|^BANANA_BOLT_PORT=.*|BANANA_BOLT_PORT=${BOLT_PORT}|" \
