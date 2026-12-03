@@ -20,7 +20,7 @@ import datetime as dt
 import hashlib
 import re
 
-from . import config, embed
+from . import config, embed, scrub
 
 KINDS = ["fact", "decision", "preference", "correction", "identity", "event", "summary", "idea",
          "foundation"]      # foundation: a principle from an optional seed (seed.py)
@@ -137,7 +137,12 @@ def build(text: str, when: str, title=None, kind="fact", precision=None, source_
         raise NoteError("A note needs some text.")
     if kind not in KINDS:
         raise NoteError(f"kind must be one of: {', '.join(KINDS)}")
+    # Anything shaped like a password or a key is cut out before the note is written, the same
+    # scrubber as the conversation record. The note keeps a count, so the cut is never silent.
+    text, cut = scrub.scrub(text)
     title = (title or default_title(text)).strip()
+    title, cut_title = scrub.scrub(title)
+    cut += cut_title
     props = two_times(when, precision)
     tsha = sha1(text)
     stamp = props["written_by"].replace("-", "").replace(":", "")
@@ -148,7 +153,9 @@ def build(text: str, when: str, title=None, kind="fact", precision=None, source_
         source_file=source_file or f"note/{slug(title)}-{tsha[:8]}", source_anchor="", ordinal=0,
         version=version, bytes=nbytes, approx_tokens=round(nbytes / 4), text_sha1=tsha,
         content_sha=tsha, exact=True)
-    return {"id": nid, "props": props}
+    if cut:
+        props["scrubbed"] = cut
+    return {"id": nid, "props": props, "scrubbed": cut}
 
 
 def with_embedding(note: dict) -> bool:
@@ -227,7 +234,8 @@ def remember(client, text, when, title=None, kind="fact", precision=None, topics
                               "agent": config.AGENT})
     link_landmarks(client, note["id"])
     return {"id": note["id"], "title": note["props"]["title"], "version": 1, "embedded": embedded,
-            "topics": topics, "ts": note["props"]["ts"], "precision": note["props"]["ts_precision"]}
+            "topics": topics, "ts": note["props"]["ts"], "precision": note["props"]["ts_precision"],
+            "scrubbed": note["scrubbed"]}
 
 
 def link_landmarks(client, note_id: str) -> None:
@@ -273,4 +281,5 @@ def supersede(client, old_id, text, when, title=None, kind=None, precision=None,
     link_landmarks(client, note["id"])
     return {"id": note["id"], "old": old["id"], "title": note["props"]["title"],
             "version": note["props"]["version"], "embedded": embedded, "topics": topics,
-            "ts": note["props"]["ts"], "precision": note["props"]["ts_precision"]}
+            "ts": note["props"]["ts"], "precision": note["props"]["ts_precision"],
+            "scrubbed": note["scrubbed"]}

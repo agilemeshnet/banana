@@ -231,9 +231,10 @@ it and remove the whole memory (see "Backing up, and starting again" in the READ
 with Neo4j's own tools and delete what you must. That is your choice to make outside Banana,
 and it is a deliberate step, never an accident. For secrets, be exact about the cover. The
 scrubber (`banana/scrub.py`) cuts things shaped like keys and passwords out of the conversation
-record and the compaction checkpoint (`tests/stage2.sh`, step 4). It does not run on notes.
-Notes rely on rule 3 in `templates/rules.md`: never put a password, a key or a token in a note.
-And no scrubber can catch a secret that looks like an ordinary word.
+record and the compaction checkpoint (`tests/stage2.sh`, step 4), and out of every note before
+it is written, saying so when it does (`tests/stage1.sh`, step 10). Rule 3 in
+`templates/rules.md` still asks the assistant never to put a password, a key or a token in a
+note, because no scrubber can catch a secret that looks like an ordinary word.
 
 **Does it work with my model?** The memory does: it is a database and one command, so anything
 that can run `banana recall` can use it. The automatic part (waking grounded, reminders, the

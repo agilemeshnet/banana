@@ -34,7 +34,8 @@ yet" at the end.
   what you just said are quietly handed to it.
 - **It survives a long session.** Before Claude Code compacts a long conversation, Banana
   saves a checkpoint, and afterwards it re-grounds the assistant from the graph.
-- **It keeps the conversation**, turn by turn, with passwords and keys cut out.
+- **It keeps the conversation**, turn by turn, with passwords and keys cut out. Notes are
+  scrubbed the same way before they are written.
 - **It has a 4D memory**, as an optional layer: every note knows when it happened and when
   it was written, notes that sit together in meaning are gathered into blobs, and a long
   discussion can be closed with one settled working answer that leads from then on, with the

@@ -71,6 +71,15 @@ OUT="$("$B" wake 2>&1)"; echo "$OUT"
 expect "wake gives the date" "Now: " "$OUT"
 expect "wake shows a recent note" "Spring reading list" "$OUT"
 
+echo "--- 10. a secret typed into a note is cut out"
+FAKEKEY="sk-ant-api03-$(printf 'Q%.0s' $(seq 1 40))"   # made up, built here so no key sits in this file
+OUT="$("$B" remember "The test service key is $FAKEKEY and it lives in the vault." --when now --title "Test service key" --kind fact 2>&1)"; echo "$OUT"
+expect "the note is still written" "remembered: Test service key" "$OUT"
+expect "it says what was cut" "cut out of this note" "$OUT"
+OUT="$("$B" cypher "MATCH (p:Passage {title: 'Test service key'}) RETURN p.text AS text, p.scrubbed AS scrubbed" 2>&1)"; echo "$OUT"
+refuse "the key is not stored" "QQQQQQQQQQ" "$OUT"
+expect "the note keeps a count of the cut" '"scrubbed": 1' "$OUT"
+
 echo
 echo "Stage 1: $PASS passed, $FAIL failed"
 [ "$FAIL" = "0" ]

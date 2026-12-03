@@ -41,6 +41,10 @@ def cmd_remember(a) -> int:
         r = notes.remember(c, text, a.when, title=a.title, kind=a.kind, precision=a.precision, topics=a.topic)
     print(f"remembered: {r['title']}  [{r['ts'][:16].replace('T', ' ')}, {r['precision']}]  id {r['id']}"
           + (f"  topics: {', '.join(r['topics'])}" if r["topics"] else ""))
+    if r.get("scrubbed"):
+        n = r["scrubbed"]
+        print(f"note: {n} thing{'s' if n != 1 else ''} shaped like a password or key {'were' if n != 1 else 'was'} "
+              "cut out of this note before it was saved.")
     if not r["embedded"]:
         print("note: the embedder is not answering, so this note cannot be found by meaning yet. "
               "When Ollama is back, run: banana embed")
@@ -54,6 +58,10 @@ def cmd_supersede(a) -> int:
         r = notes.supersede(c, a.id, text, a.when, title=a.title, kind=a.kind, precision=a.precision,
                             topics=a.topic, reason=a.reason or "")
     print(f"superseded: {r['old']} is kept as history; version {r['version']} is now current  id {r['id']}")
+    if r.get("scrubbed"):
+        n = r["scrubbed"]
+        print(f"note: {n} thing{'s' if n != 1 else ''} shaped like a password or key {'were' if n != 1 else 'was'} "
+              "cut out of this note before it was saved.")
     if not r["embedded"]:
         print("note: the embedder is not answering. When Ollama is back, run: banana embed")
     return 0
