@@ -1,8 +1,8 @@
 """banana init: give a folder its assistant.
 
-Copies the rule file and the Claude Code settings (hooks, permission to run banana, Claude
-Code's own file memory switched off) into the folder, and writes the assistant's identity into
-the graph as notes. Nothing personal is ever written into the Banana repo itself.
+Copies the rule file, the Claude Code settings (hooks, permission to run banana, Claude
+Code's own file memory switched off) and the skills (dream, bookend, recall) into the folder,
+and writes the assistant's identity into the graph as notes. Nothing personal is ever written into the Banana repo itself.
 """
 import json
 import sys
@@ -73,6 +73,10 @@ def init(client, folder: str, name=None, user=None, purpose=None, force: bool = 
     settings = fill(json.loads((TEMPLATES / "settings.json").read_text(encoding="utf-8")), mapping)
     files = [(target / "CLAUDE.md", rules),
              (target / ".claude" / "settings.json", json.dumps(settings, indent=2) + "\n")]
+    # The skills: short routines the assistant follows when asked (/dream, /bookend, /recall).
+    for skill in sorted((TEMPLATES / "skills").glob("*/SKILL.md")):
+        files.append((target / ".claude" / "skills" / skill.parent.name / "SKILL.md",
+                      fill(skill.read_text(encoding="utf-8"), mapping)))
     blocked = [p for p, _ in files if p.exists() and not force]
     if blocked:
         print("These files already exist and were left alone (use --force to replace them):")

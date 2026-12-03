@@ -5,7 +5,8 @@
                               (BANANA_FEEDER: plain meaning search, or 4d recall, or off)
   banana hook pre-compact     write a checkpoint to the graph before the context is compacted
   banana hook stop            speak the first sentence of the reply; record the conversation
-  banana hook session-end     record the last turn of the conversation
+  banana hook session-end     record the last turn of the conversation; place new notes into
+                              the Vista lattice if one exists (it never mints one)
 
 A hook must never get in the way of the session, so every failure ends quietly with exit 0 and
 one line in RUNTIME/logs/hooks.jsonl. What session-start and prompt print is added to the
@@ -53,21 +54,22 @@ def session_start(payload: dict) -> int:
               "and check with: banana doctor")
         transcript.log_event("SessionStart", payload, source=source, status="no-database", error=problem)
         return 0
+    sid = str(payload.get("session_id") or "")
     with GraphClient(timeout=8.0) as c:
         try:
             embed.fill_missing(c)
         except Exception:
             pass
         if source != "compact":
-            print(wake.text(c))
-            transcript.log_event("SessionStart", payload, source=source, status="woke")
+            print(wake.text(c, session_id=sid))
+            transcript.log_event("SessionStart", payload, source=source, status="woke", vista=place_notes(c))
             return 0
         # After a compaction no new message can have arrived yet, so the last prompts in the
         # transcript are the ones that were just compacted away.
         scanned = transcript.scan(payload.get("transcript_path", ""))
         topic = " / ".join(p["text"].strip() for p in scanned["prompts"][-3:])[:500]
         parts = ["CONTEXT WAS JUST COMPACTED. The summary above is a cache; your memory is the graph. "
-                 "Grounding from the graph follows.\n", wake.text(c)]
+                 "Grounding from the graph follows.\n", wake.text(c, session_id=sid)]
         cp = wake.last_checkpoint(c)
         if cp:
             parts += ["\n## Checkpoint written just before the compaction", str(cp["notes"])[:1500]]
@@ -184,7 +186,7 @@ def prompt(payload: dict) -> int:
                 with GraphClient(timeout=5.0) as c:
                     cp = wake.last_checkpoint(c)
                     out.append("CONTEXT WAS COMPACTED and the start-up rehydrate did not run. From the graph:\n"
-                               + wake.text(c)
+                               + wake.text(c, session_id=session_id)
                                + (f"\n\n## Last checkpoint\n{str(cp['notes'])[:1500]}" if cp else ""))
             except Exception:
                 out.append("Context was compacted. Ground yourself with: banana wake")
@@ -303,9 +305,22 @@ def stop(payload: dict) -> int:
     return 0
 
 
+def place_notes(client=None) -> str:
+    """Place notes written since the last mint into the Vista lattice, if there is one. Nothing
+    here ever mints a lattice, and a failure is one word in the hook log, never an error."""
+    try:
+        from . import vista
+        if client is not None:
+            return vista.auto_assign(client)
+        with GraphClient(timeout=8.0) as c:
+            return vista.auto_assign(c)
+    except Exception as e:
+        return f"failed: {type(e).__name__}: {e}"[:160]
+
+
 def session_end(payload: dict) -> int:
     written = _record(payload, final=True)
-    transcript.log_event("SessionEnd", payload, status="done", **written)
+    transcript.log_event("SessionEnd", payload, status="done", vista=place_notes(), **written)
     return 0
 
 

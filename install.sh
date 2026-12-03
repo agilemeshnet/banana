@@ -3,13 +3,15 @@
 #
 # It puts everything in one runtime folder (BANANA_RUNTIME, default ~/.banana):
 #   java/     Java 21 (Eclipse Temurin), a plain download
+#   python/   a standalone Python 3.12, fetched only when this Mac's own Python is too old
 #   neo4j/    Neo4j Community, a plain download, listening on this computer only
 #   venv/     a Python environment holding the Neo4j driver, and the 4D layer when it can be had
 #   vendor/   the Vista mint code (one file, fetched at a pinned commit)
 #   .env      the settings and the database password (private to you)
 # Run it again at any time: it skips what is already done.
 #
-# Settings you can pass in:  BANANA_RUNTIME, BANANA_BOLT_PORT, BANANA_HTTP_PORT, BANANA_PYTHON
+# Settings you can pass in:  BANANA_RUNTIME, BANANA_BOLT_PORT, BANANA_HTTP_PORT
+#   BANANA_PYTHON=PATH     use this Python and fetch none (3.9 or newer; 3.10 or newer for the 4D layer)
 #   BANANA_4D=off          leave out the optional 4D layer (the recall engine, numpy, scikit-learn)
 #   BANANA_ENGINE_SRC=DIR  install the recall engine from a local copy of its source, not GitHub
 #   BANANA_VISTA_SRC=DIR   take the Vista mint code from a local copy of its source, not GitHub
@@ -27,6 +29,12 @@ ENGINE_COMMIT="3ab53ddb7876dce933fb9429ad4ab5985fec0687"
 VISTA_COMMIT="d78a0c8efe85eaf77e1723a71b48ff7aaa82daf4"
 VISTA_RAW="https://raw.githubusercontent.com/agilemeshnet/vista/${VISTA_COMMIT}"
 VISTA_MINT_SHA256="864dcdd4478a5da3aca30e766720cf82adbd6101ee239d05488cb07bac19685a"
+# A standalone Python, fetched only when this Mac's own is older than 3.10 (Apple's is 3.9). It is
+# one pinned release of python-build-standalone, checked against the checksum written here.
+PBS_RELEASE="20261201"
+PBS_PYTHON="3.12.16"
+PBS_SHA256_aarch64="36a3944fac60849b70a557f7b3ae6bbe71ffd8776a903b836e9517067de83f65"
+PBS_SHA256_x86_64="67787e702e1deee0e5b718668371b122ae3df669298890c47a5a1b03874b1607"
 
 REPO="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNTIME="${BANANA_RUNTIME:-$HOME/.banana}"
@@ -44,35 +52,89 @@ sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 say_step "Checking this Mac"
 [ "$(uname -s)" = "Darwin" ] || fail "This installer is for macOS. On other systems, install Java 21, Neo4j Community ${NEO4J_VERSION} and Ollama yourself and see the README."
 case "$(uname -m)" in
-  arm64) JAVA_ARCH="aarch64" ;;
-  x86_64) JAVA_ARCH="x64" ;;
+  arm64) JAVA_ARCH="aarch64"; PBS_ARCH="aarch64" ;;
+  x86_64) JAVA_ARCH="x64"; PBS_ARCH="x86_64" ;;
   *) fail "Unknown processor type: $(uname -m)" ;;
 esac
 
-PYTHON="${BANANA_PYTHON:-}"
-if [ -z "$PYTHON" ]; then
-  for candidate in python3 /usr/bin/python3; do
-    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys, venv; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
-      PYTHON="$(command -v "$candidate")"; break
-    fi
-  done
-fi
-[ -n "$PYTHON" ] || fail "Python 3.9 or newer is needed and was not found. On a fresh Mac, run this once, wait for it to finish, then run install.sh again:
-    xcode-select --install"
-"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || fail "$PYTHON is older than Python 3.9."
-echo "Python: $PYTHON ($("$PYTHON" -c 'import platform; print(platform.python_version())'))"
-echo "Processor: $(uname -m)"
-
 mkdir -p "$RUNTIME"/{downloads,logs,state}
 chmod 700 "$RUNTIME"
-echo "Runtime folder: $RUNTIME"
-FREE="$(free_mb "$RUNTIME")"
-echo "Free space there: ${FREE} MB"
 
 need_space() {
   FREE="$(free_mb "$RUNTIME")"
   [ "$FREE" -ge "$MIN_FREE_MB" ] || fail "Only ${FREE} MB free where $RUNTIME lives; Banana wants at least ${MIN_FREE_MB} MB. Free some space, or put the runtime on another disk with BANANA_RUNTIME=/path/to/folder."
 }
+py_at_least() { "$1" -c "import sys, venv; sys.exit(0 if sys.version_info >= (3, $2) else 1)" >/dev/null 2>&1; }
+
+# Fetch the pinned standalone Python into RUNTIME/python. Needs no administrator password and
+# touches nothing outside the runtime folder. Returns 1, with the reason printed, if it cannot.
+fetch_python() {
+  local sum url tgz
+  if [ "$PBS_ARCH" = "aarch64" ]; then sum="$PBS_SHA256_aarch64"; else sum="$PBS_SHA256_x86_64"; fi
+  url="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_RELEASE}/cpython-${PBS_PYTHON}%2B${PBS_RELEASE}-${PBS_ARCH}-apple-darwin-install_only_stripped.tar.gz"
+  tgz="$RUNTIME/downloads/cpython-${PBS_PYTHON}-${PBS_RELEASE}-${PBS_ARCH}-apple-darwin.tar.gz"
+  need_space
+  if [ ! -f "$tgz" ] || [ "$(sha256_of "$tgz")" != "$sum" ]; then
+    echo "downloading Python ${PBS_PYTHON} (about 25 MB) into the runtime folder"
+    curl -fL --progress-bar -o "$tgz.part" "$url" || { rm -f "$tgz.part"; echo "The Python download failed."; return 1; }
+    mv "$tgz.part" "$tgz"
+  fi
+  if [ "$(sha256_of "$tgz")" != "$sum" ]; then
+    echo "The Python download does not match its known checksum, so it was not used. Delete $tgz to try again."
+    return 1
+  fi
+  rm -rf "$RUNTIME/python-unpack" && mkdir -p "$RUNTIME/python-unpack"
+  tar -xzf "$tgz" -C "$RUNTIME/python-unpack" || { echo "The Python archive did not unpack."; return 1; }
+  [ -x "$RUNTIME/python-unpack/python/bin/python3" ] || { echo "The Python archive did not unpack as expected."; return 1; }
+  rm -rf "$RUNTIME/python" && mv "$RUNTIME/python-unpack/python" "$RUNTIME/python"
+  rmdir "$RUNTIME/python-unpack" 2>/dev/null || true
+  py_at_least "$RUNTIME/python/bin/python3" 10 || { echo "The fetched Python does not run on this Mac."; return 1; }
+  echo "$PBS_PYTHON $PBS_RELEASE" > "$RUNTIME/state/python-fetched"
+  echo "Python ${PBS_PYTHON}: installed in $RUNTIME/python and checked against its known checksum"
+}
+
+# Which Python: BANANA_PYTHON if given; else this Mac's own when it is new enough for everything
+# (3.10); else a standalone one fetched into the runtime; else this Mac's own 3.9, without 4D.
+PYTHON="${BANANA_PYTHON:-}"
+if [ -n "$PYTHON" ]; then
+  py_at_least "$PYTHON" 9 || fail "BANANA_PYTHON=$PYTHON is not a working Python 3.9 or newer."
+else
+  SYSTEM_PY=""
+  for candidate in python3 /usr/bin/python3; do
+    if command -v "$candidate" >/dev/null 2>&1 && py_at_least "$candidate" 9; then
+      SYSTEM_PY="$(command -v "$candidate")"; break
+    fi
+  done
+  if [ -x "$RUNTIME/python/bin/python3" ] && py_at_least "$RUNTIME/python/bin/python3" 10; then
+    PYTHON="$RUNTIME/python/bin/python3"
+    echo "using the Python already fetched into the runtime folder"
+  elif [ -n "$SYSTEM_PY" ] && py_at_least "$SYSTEM_PY" 10; then
+    PYTHON="$SYSTEM_PY"
+  elif [ -n "$SYSTEM_PY" ] && [ "${BANANA_4D:-on}" = "off" ]; then
+    PYTHON="$SYSTEM_PY"
+  else
+    if [ -n "$SYSTEM_PY" ]; then
+      echo "This Mac's Python is $("$SYSTEM_PY" -c 'import platform; print(platform.python_version())'); the 4D layer needs 3.10 or newer."
+    else
+      echo "No Python 3.9 or newer was found on this Mac."
+    fi
+    if fetch_python; then
+      PYTHON="$RUNTIME/python/bin/python3"
+    elif [ -n "$SYSTEM_PY" ]; then
+      PYTHON="$SYSTEM_PY"
+      echo "Carrying on with this Mac's own Python. Everything except the 4D layer works with it."
+    else
+      fail "No Python could be had. Check the internet connection and run install.sh again, or install Apple's own with:
+    xcode-select --install"
+    fi
+  fi
+fi
+echo "Python: $PYTHON ($("$PYTHON" -c 'import platform; print(platform.python_version())'))"
+echo "Processor: $(uname -m)"
+
+echo "Runtime folder: $RUNTIME"
+FREE="$(free_mb "$RUNTIME")"
+echo "Free space there: ${FREE} MB"
 
 # ---------------------------------------------------------------- Java
 say_step "Java ${JAVA_FEATURE}"
@@ -187,6 +249,13 @@ fi
 
 # ---------------------------------------------------------------- Python environment
 say_step "Python environment"
+if [ -x "$RUNTIME/venv/bin/python" ] && [ "${BANANA_4D:-on}" != "off" ] \
+   && ! py_at_least "$RUNTIME/venv/bin/python" 10 && py_at_least "$PYTHON" 10; then
+  # An environment made earlier with an older Python holds only downloaded packages, never notes.
+  echo "rebuilding the Python environment with the newer Python (it holds only downloaded packages)"
+  "$PYTHON" -m venv --clear "$RUNTIME/venv" || fail "Could not rebuild the Python environment."
+  rm -f "$RUNTIME/state/engine-commit"
+fi
 if [ ! -x "$RUNTIME/venv/bin/python" ]; then
   "$PYTHON" -m venv "$RUNTIME/venv" || fail "Could not make a Python environment. On a fresh Mac run: xcode-select --install"
 fi
@@ -207,9 +276,9 @@ if [ "${BANANA_4D:-on}" = "off" ]; then
 elif ! "$VPY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
   FOURD="skipped"
   cat <<PY_END
-not installed: the recall engine needs Python 3.10 or newer, and this Mac's Python is $("$VPY" -c 'import platform; print(platform.python_version())').
-Plain recall is unaffected. To add the 4D layer later, install a newer Python (python.org has
-one), then start again in a fresh runtime folder with:  BANANA_PYTHON=/path/to/python3 ./install.sh
+not installed: the recall engine needs Python 3.10 or newer, and this runtime's Python is $("$VPY" -c 'import platform; print(platform.python_version())').
+Plain recall is unaffected. Run install.sh again to try fetching a newer Python, or point it at
+one you already have:  BANANA_PYTHON=/path/to/python3 ./install.sh
 PY_END
 else
   need_space

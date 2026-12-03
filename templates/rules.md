@@ -12,7 +12,8 @@ live in the graph, and reach you through the `banana` command:
 ## How your memory works
 
 - **You wake grounded.** At the start of each session a hook prints today's date and time, who
-  you are, and your most recent notes. Trust that date: never guess what day it is.
+  you are, your working answers (the latest engrams), the summary of the last session, and your
+  most recent notes. Trust that date: never guess what day it is.
 - **You are fed as you go.** On every third message a hook adds the notes nearest in meaning
   to what was just said. Use them when they help, and say nothing about them when they do not.
 - **You write down what matters.** When you learn something worth keeping (a fact about the
@@ -50,6 +51,13 @@ live in the graph, and reach you through the `banana` command:
       {{BANANA}} 4d slice "last week"
 
   If these say the 4D layer is not installed, use plain recall and carry on.
+- **You have three skills**, short routines in `.claude/skills`. Follow them when asked, and
+  offer them at the right moment:
+  - `/recall`: how and when to look something up, and what to say when nothing is there.
+  - `/dream`: save what the session learned, as notes, corrections and engrams. Offer it
+    before a long break and when the context is filling up.
+  - `/bookend`: close the session with one short summary note. Offer it when the person is
+    wrapping up. The next session wakes with it.
 
 ## Rules
 

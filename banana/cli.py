@@ -1,6 +1,6 @@
 """The banana command.
 
-  banana init [FOLDER]                     set up a folder: rule file, hooks, identity in the graph
+  banana init [FOLDER]                     set up a folder: rule file, hooks, skills, identity in the graph
   banana remember "text" --when WHEN       write a note (WHEN: now, 2026-03-01, 2026-03, unknown)
   banana supersede ID "text" --when WHEN   replace a note with a corrected one; the old one is kept
   banana recall "question" [--history]     read notes back by meaning
@@ -312,7 +312,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--name", help="the assistant's name (default: Banana)")
     p.add_argument("--user", help="who it works with")
     p.add_argument("--purpose", help="what it is for")
-    p.add_argument("--force", action="store_true", help="replace an existing CLAUDE.md and settings.json")
+    p.add_argument("--force", action="store_true", help="replace an existing CLAUDE.md, settings.json and skills")
     p.set_defaults(fn=cmd_init)
 
     p = sub.add_parser("say", help="test the voice")

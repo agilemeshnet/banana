@@ -30,7 +30,8 @@ def run() -> int:
 
     def python():
         v = sys.version_info
-        return v >= (3, 9), f"{v.major}.{v.minor}.{v.micro}" + ("" if v >= (3, 9) else " (3.9 or newer is needed)")
+        own = " (Banana's own, in the runtime folder)" if str(rt / "python") in sys.base_prefix else ""
+        return v >= (3, 9), f"{v.major}.{v.minor}.{v.micro}{own}" + ("" if v >= (3, 9) else " (3.9 or newer is needed)")
 
     def runtime():
         env = config.env_path()
@@ -122,7 +123,7 @@ def run() -> int:
         if sys.version_info < (3, 10):
             return missing, (f"not available: the recall engine needs Python 3.10 or newer and this runtime has "
                              f"{sys.version_info.major}.{sys.version_info.minor}. Plain recall is unaffected. To add it, "
-                             "install a newer Python and run install.sh again with BANANA_PYTHON=/path/to/python3")
+                             "run install.sh again: it fetches a newer Python into the runtime folder")
         try:
             from importlib import metadata
             from willow_substrate.backends.brain import BrainEventStore  # noqa: F401

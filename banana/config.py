@@ -29,6 +29,7 @@ DEFAULTS = {
     "BANANA_CONTEXT_WINDOW": "200000",
     "BANANA_ENGRAM_AGENT": "composed-engram",   # the agent label on engrams composed by hand
     "BANANA_VISTA_MIN_NOTES": "50",  # no Vista lattice is minted below this many notes
+    "BANANA_VISTA_AUTO": "on",       # place new notes into an existing lattice at session start and end
     "BANANA_VISTA_MINT": "",         # path of the Vista mint code; empty: RUNTIME/vendor/vista/mint_buckets.py
 }
 

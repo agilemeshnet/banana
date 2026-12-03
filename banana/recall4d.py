@@ -25,6 +25,8 @@ Lead    "A multitude of discussion ends in an engram which is like at the apex o
 WINDOW: today | yesterday | "yesterday 6pm" | "3 Dec" | "3 Dec 12:00-14:00" | "Nov 2026" | 2026-11-20
         | 2026-11-20..2026-11-26 | "last week"      (in the configured time zone)
 LAYERS: notes, engram, diary and conversation (slice), or a kind of note: fact, decision, ...
+A session summary (kind summary) is a log, not an answer: ask, back and the feeder leave it out
+unless it is asked for with --layer summary. Slice shows it in its place in time.
 
 With no lattice the notes are simply not grouped; with no engram nothing leads but the notes
 themselves; with an empty memory every command says so plainly.
@@ -344,6 +346,16 @@ def layers_of(x):
 
 def in_layers(x, layers):
     return not layers or bool(layers_of(x) & set(layers))
+
+
+def answers(items, layers=None):
+    """The hits that may answer a question. A session summary is a log of a session: it repeats
+    what was decided, so it would stand in front of the engram that settled it, and its "open"
+    items go stale. It is left out of ask, back and the feeder unless asked for by name
+    (--layer summary). The wake text, slice and plain recall still show summaries."""
+    if layers and "summary" in layers:
+        return items
+    return [x for x in items if not (x["type"] == "note" and x.get("nkind") == "summary")]
 
 
 def in_window(x, window, unknown):
@@ -685,7 +697,7 @@ def cmd_ask(client, a) -> str:
     wide = max(a.limit * 8, 60) if window or a.layer else max(a.limit * 5, 40)
     events, note = fused(store, words, arm, a.question, wide)
     items = [x for x in enrich(gc, events) if in_layers(x, a.layer) and in_window(x, window, a.unknown)]
-    groups = resolve(gc, items, arm.qvec, a.limit)
+    groups = resolve(gc, answers(items, a.layer), arm.qvec, a.limit)
     out = []
     chars = render(gc, groups, a, now, out)
     if not groups:
@@ -703,7 +715,7 @@ def cmd_back(client, a) -> str:
     if words is None:
         return f"{head}\n\n{EMPTY}"
     events, note = fused(store, words, arm, a.question, 40)
-    groups = resolve(gc, enrich(gc, events), arm.qvec, 1)
+    groups = resolve(gc, answers(enrich(gc, events), a.layer), arm.qvec, 1)
     if not groups:
         return f"{head}\n\nNothing found."
     g = groups[0]
@@ -926,7 +938,7 @@ def feed(client, prompt: str, k: int = 3, floor: float = 0.0, timeout: float = 4
     events, note = fused(store, words, arm, prompt, 40)
     if note:                               # the embedder is down: let the hook fall back
         raise embed.EmbedError(note)
-    groups = resolve(gc, [x for x in enrich(gc, events) if x["type"] == "note"], arm.qvec, k)
+    groups = resolve(gc, answers([x for x in enrich(gc, events) if x["type"] == "note"]), arm.qvec, k)
     lines = []
     for g in groups:
         top = g["hits"][0]

@@ -1,21 +1,31 @@
 # Banana
 
-An assistant for Claude Code whose memory lives in a graph on your own computer. It starts
-empty and learns from its first conversation.
+A memory for AI assistants that lives in a graph on your own computer. It starts empty and
+learns from its first conversation.
 
-Banana is not a different AI. It is Claude Code, plus a memory that Claude Code does not have
-on its own: a small database on your Mac where the assistant writes down what it learns, and a
-set of hooks that hand the right memories back at the right moments. Nothing in that memory
-leaves your computer.
+**It depends on the harness, not the model.** The memory itself is a small database on your
+computer and one command, `banana`, so any assistant that can run a command can remember and
+recall with it, whichever model is behind it. What ties Banana to a harness (the program the
+model runs inside) is only the wiring that makes the memory automatic: waking up grounded, the
+reminders as you talk, the checkpoint around compaction, the conversation record and the voice.
+Today that wiring is for Claude Code. There are other harnesses, such as Codex, and each needs
+an adapter of its own; Codex is the next one planned.
 
-**Status: early.** The core memory (Stage 1), the hooks (Stage 2) and the 4D memory (Stage 3)
-are built and tested. The skills, the end-of-session summary and the public release are still
-to come. See "What is not here yet" at the end.
+Banana is not a different AI. It is your assistant, plus a memory it does not have on its own:
+a small database on your Mac where the assistant writes down what it learns, and a set of hooks
+that hand the right memories back at the right moments. The memory is stored only on your
+computer. The notes it recalls go to your model as part of the conversation, like anything else
+you type.
+
+**Status: early.** The core memory (Stage 1), the hooks (Stage 2), the 4D memory (Stage 3) and
+the skills with the end-of-session summary (Stage 4) are built and tested. See "What is not here
+yet" at the end.
 
 ## What you get
 
 - **It knows who it is when it wakes.** Every session starts with today's date, the
-  assistant's name, who it works with and its most recent notes.
+  assistant's name, who it works with, its settled answers, how the last session ended and
+  its most recent notes.
 - **It writes down what matters**, as short dated notes: facts, decisions, preferences,
   corrections.
 - **It never forgets by accident.** Notes are never edited or deleted. A correction is a new
@@ -29,6 +39,8 @@ to come. See "What is not here yet" at the end.
   it was written, notes that sit together in meaning are gathered into blobs, and a long
   discussion can be closed with one settled working answer that leads from then on, with the
   discussion kept underneath it.
+- **It has three skills**: `/dream` saves what a session learned, `/bookend` closes a session
+  with a short summary for the next one, and `/recall` is how it looks things up.
 - **It talks.** The first sentence of each reply is spoken with your Mac's own voice. You talk
   back with the Mac's dictation.
 
@@ -38,13 +50,14 @@ to come. See "What is not here yet" at the end.
 - [Claude Code](https://claude.com/claude-code), installed and signed in.
 - [Ollama](https://ollama.com/download), installed and opened once. Banana uses it only to
   turn text into numbers so notes can be found by meaning. It runs on your Mac and is free.
-- Python 3.9 or newer. A Mac with Apple's Command Line Tools already has it. If the installer
-  says Python is missing, run `xcode-select --install`, wait for it to finish, and try again.
-- About 1.5 GB of free disk space.
-- For the optional 4D layer: Python 3.10 or newer, and about 300 MB more. The Python that
-  comes with Apple's Command Line Tools is 3.9, which runs everything except the 4D layer.
-  With a newer Python (python.org has one), run the installer as
-  `BANANA_PYTHON=/path/to/python3 ./install.sh`.
+- About 2 GB of free disk space (the optional 4D layer is about 300 MB of that).
+- Python: nothing to do. The 4D layer needs Python 3.10 or newer, and the Python that comes
+  with Apple's Command Line Tools is 3.9. When the installer finds nothing newer, it downloads
+  a standalone Python 3.12 into Banana's own folder (about 25 MB, checked against a known
+  checksum, no administrator password, nothing else on your Mac is touched). To use a Python
+  of your own instead, run the installer as `BANANA_PYTHON=/path/to/python3 ./install.sh`.
+- Git, for the optional 4D layer only. A Mac with Apple's Command Line Tools has it
+  (`xcode-select --install`).
 
 You do not need Docker, Homebrew or an administrator password.
 
@@ -56,9 +69,9 @@ You do not need Docker, Homebrew or an administrator password.
 
        ./install.sh
 
-   It downloads Java 21 and the Neo4j Community database as plain files into one folder,
-   `~/.banana`, checks both downloads against their published checksums, makes a random
-   database password, starts the database and checks everything. Then it adds the optional
+   It downloads Java 21 and the Neo4j Community database (and a Python, if yours is too old)
+   as plain files into one folder, `~/.banana`, checks each download against its checksum,
+   makes a random database password, starts the database and checks everything. Then it adds the optional
    4D layer if it can; if it cannot, it says why and carries on, because everything else works
    without it. It takes a few minutes and you can run it again at any time: it skips what is
    already done.
@@ -68,8 +81,8 @@ You do not need Docker, Homebrew or an administrator password.
        bin/banana init ~/banana-home
 
    It asks three questions: the assistant's name, who it will work with, and what it is for.
-   The answers go into the graph as its first notes. The folder gets a rule file (`CLAUDE.md`)
-   and the Claude Code settings that connect the hooks.
+   The answers go into the graph as its first notes. The folder gets a rule file (`CLAUDE.md`),
+   the Claude Code settings that connect the hooks, and three skills in `.claude/skills`.
 
 4. Start talking:
 
@@ -88,6 +101,10 @@ It checks each part and tells you in plain words what to fix.
 Mostly you just talk. The assistant decides what is worth remembering and writes it down. You
 can also tell it "remember that" or "that is wrong now, correct it", and ask "what do you know
 about ...".
+
+At the end of a session, say "bookend" (or type `/bookend`): it writes one short summary of
+what was done, what was decided and what is open, and the next session starts with it. Say
+"dream" (or `/dream`) to have it go back over the session and save what it learned.
 
 You can run the same commands by hand to see exactly what it sees:
 
@@ -134,17 +151,38 @@ falls back to searching by words.
 
 | When | What Banana does |
 |---|---|
-| A session starts | Starts the database if needed and prints the wake text. |
+| A session starts | Starts the database if needed and prints the wake text. Places new notes into the Vista lattice, if one exists. |
 | You send a message | On every third message, adds the nearest notes. Warns the assistant when the context is filling up. |
 | Before a compaction | Writes a checkpoint to the graph: your last messages and the files being edited. |
 | After a compaction | Re-grounds the assistant: the wake text, the checkpoint and the nearest notes. |
 | A reply ends | Speaks its first sentence, and records the conversation so far. |
+| A session ends | Records the last turn. Places new notes into the Vista lattice, if one exists. |
 
 A hook never gets in the way: if something fails it exits quietly and leaves one line in
 `~/.banana/logs/hooks.jsonl`.
 
 Claude Code has a file memory of its own. `banana init` switches it off for the assistant's
 folder (`"autoMemoryEnabled": false`), so there is one memory and it is the graph.
+
+## Skills, dream and bookend
+
+A skill is a short routine written in plain English that the assistant follows when asked.
+`banana init` copies three into the assistant's folder (`.claude/skills`); the originals are in
+`templates/skills`.
+
+| Skill | What it does |
+|---|---|
+| `/dream` | Goes back over the session and saves what it learned: one dated note per thing, a `supersede` for anything that changed, and an engram for any discussion that settled. |
+| `/bookend` | Writes one short summary note (kind `summary`): done, decided, open. |
+| `/recall` | Says which lookup to use and when, and to say "I don't have that" when the memory has nothing. |
+
+Both dream and bookend write through `banana remember`, straight into the graph. No Markdown
+memory file is written anywhere.
+
+**What the next session sees.** The wake text shows, newest first, the working answers (the
+latest engram of each discussion, with when it settled) and the latest session summary, then
+the most recent notes. If the last recorded session ended without a summary, the wake text
+says so and shows the last things you said in it.
 
 ## The 4D layer
 
@@ -183,7 +221,9 @@ replacement must settle later than the one it replaces.
 arrives with the notes around it ("behind it"). Blobs only group what recall found; they do
 not find anything themselves. A lattice of blobs made from a handful of notes means nothing,
 so `banana vista mint` refuses until there are about 50 notes, and says so. After that, mint
-when you like; `banana vista assign` places notes written since the last mint.
+when you like. Minting is always your decision: nothing mints a lattice by itself. Once a
+lattice exists, notes written since are placed into it by themselves at the start and the end
+of each session (`banana vista assign` does the same by hand; `BANANA_VISTA_AUTO=off` stops it).
 
 **4D recall.** `banana 4d ask` finds notes two ways, by meaning and by words, and merges the
 two rankings. The words side is a separate open-source recall engine (`willow-substrate`, MIT).
@@ -224,6 +264,7 @@ All settings live in `~/.banana/.env`. The ones you are most likely to change:
 | `BANANA_AUTOSTART` | `on` | Start the database when a session starts. |
 | `BANANA_ENGRAM_AGENT` | `composed-engram` | The label written on engrams. Change it before composing the first one, not after. |
 | `BANANA_VISTA_MIN_NOTES` | `50` | No Vista lattice is minted below this many notes. |
+| `BANANA_VISTA_AUTO` | `on` | Place new notes into an existing lattice at the start and end of a session. It never mints one. |
 
 To keep everything somewhere other than `~/.banana` (another disk, say), set `BANANA_RUNTIME`
 before running the installer and `banana init`: `BANANA_RUNTIME=/path/to/folder ./install.sh`.
@@ -273,24 +314,35 @@ The voice is rendered to a sound file during the tests, never played.
 `tests/stage3.sh` exercises the 4D layer on an empty memory, then ten notes, then a made-up
 corpus of about sixty notes about an allotment, a bike, a library job, a choir and a house
 move (`tests/fixtures`). It needs a fresh, empty runtime of its own, made with Python 3.10 or
-newer:
+newer (the installer fetches one if this Mac has none):
 
-    BANANA_RUNTIME=/tmp/banana-test-4d BANANA_PYTHON=/path/to/python3 ./install.sh
+    BANANA_RUNTIME=/tmp/banana-test-4d ./install.sh
     BANANA_RUNTIME=/tmp/banana-test-4d tests/stage3.sh /tmp/banana-test-4d-work
+
+`tests/stage4.sh` exercises the skills, a dream and a bookend from a made-up session, the wake
+text of the next session, and the automatic placing of notes into a lattice. It also needs a
+fresh, empty runtime with the 4D layer. To prove the Python fetch as well, make that runtime
+with only Apple's Python on the PATH:
+
+    env -u BANANA_PYTHON PATH=/usr/bin:/bin:/usr/sbin:/sbin BANANA_RUNTIME=/tmp/banana-test-s4 ./install.sh
+    BANANA_RUNTIME=/tmp/banana-test-s4 tests/stage4.sh /tmp/banana-test-s4-work
+
+To test on Apple's Python 3.9 itself (everything except the 4D layer), keep the installer from
+fetching a newer one: `BANANA_PYTHON=/usr/bin/python3 BANANA_RUNTIME=... ./install.sh`.
 
 Only one test runtime can run at a time, because they share the same two ports: stop one
 (`BANANA_RUNTIME=... bin/banana db stop`) before starting another.
 
 ## What is not here yet
 
-- An export command and a session summary at the end of a day.
-- Engrams and Vista still wait to be asked: nothing composes an engram or places new notes in
-  the lattice by itself yet.
-- Skills (short guided routines) for the assistant.
+- An export command.
+- A lattice is still minted by hand, and an engram is composed only when the assistant (in a
+  dream) or you decide a discussion has settled.
+- A shadow run that compares 4D recall with plain recall as you talk.
 - Windows and Linux installers.
 
 ## Licence
 
-MIT. See `LICENSE`. Banana downloads Java (Eclipse Temurin) and Neo4j Community from their
-own publishers at install time; they are separate programs under their own licences and no
-part of them is in this repo.
+MIT. See `LICENSE`. Banana downloads Java (Eclipse Temurin) and Neo4j Community, and when
+needed a standalone Python (python-build-standalone), from their own publishers at install
+time; they are separate programs under their own licences and no part of them is in this repo.

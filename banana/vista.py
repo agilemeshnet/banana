@@ -25,6 +25,9 @@ the mint refuses below BANANA_VISTA_MIN_NOTES (default 50) and says so.
   banana vista assign          place notes written since the mint into the current lattice: the
                                nearest blob when within two spreads of its centre, else a new
                                blob of one; centres and spreads stay as minted
+
+Assign also runs by itself, at the start and the end of a session, whenever a lattice exists
+(BANANA_VISTA_AUTO=off stops that). Minting never runs by itself.
 """
 import datetime as dt
 import hashlib
@@ -370,6 +373,24 @@ def assign(client) -> str:
     lines.append(f"assign: {len(joined)} note{'' if len(joined) == 1 else 's'} placed in lattice {lat} "
                  f"({len(new_blobs)} in a blob of their own)")
     return "\n".join(lines)
+
+
+def auto_assign(client) -> str:
+    """Place waiting notes into the lattice that exists, for the hooks. It never mints: with no
+    lattice it does nothing. Returns one short word for the hook log."""
+    if not config.is_on("BANANA_VISTA_AUTO"):
+        return "off"
+    if not current(client):
+        return "no lattice"
+    waiting = len(client.run(Q_UNASSIGNED, read_only=True))
+    if not waiting:
+        return "nothing waiting"
+    try:
+        import numpy  # noqa: F401
+    except ImportError:
+        return f"{waiting} waiting, numpy missing"
+    assign(client)
+    return f"placed {waiting}"
 
 
 def status(client) -> str:
