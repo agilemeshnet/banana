@@ -1,0 +1,3 @@
+# The only package Banana needs: the official Neo4j driver. The 5.x line works on Python 3.9,
+# which is what a Mac with only the Command Line Tools has.
+neo4j>=5.26,<6

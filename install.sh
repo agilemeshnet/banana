@@ -1,0 +1,230 @@
+#!/bin/bash
+# Banana installer for macOS. No Docker, no Homebrew, no administrator password.
+#
+# It puts everything in one runtime folder (BANANA_RUNTIME, default ~/.banana):
+#   java/     Java 21 (Eclipse Temurin), a plain download
+#   neo4j/    Neo4j Community, a plain download, listening on this computer only
+#   venv/     a Python environment holding the Neo4j driver
+#   .env      the settings and the database password (private to you)
+# Run it again at any time: it skips what is already done.
+#
+# Settings you can pass in:  BANANA_RUNTIME, BANANA_BOLT_PORT, BANANA_HTTP_PORT, BANANA_PYTHON
+set -euo pipefail
+
+NEO4J_VERSION="5.26.19"
+NEO4J_SHA256="da87ec6d1d5f348815589fe1becce86f1c097ed72d30487669c4bba01ed622a7"
+NEO4J_URL="https://dist.neo4j.org/neo4j-community-${NEO4J_VERSION}-unix.tar.gz"
+JAVA_FEATURE="21"
+EMBED_MODEL="nomic-embed-text"
+OLLAMA_URL="${BANANA_OLLAMA_URL:-http://127.0.0.1:11434}"
+MIN_FREE_MB=1500
+
+REPO="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUNTIME="${BANANA_RUNTIME:-$HOME/.banana}"
+BOLT_PORT="${BANANA_BOLT_PORT:-17687}"
+HTTP_PORT="${BANANA_HTTP_PORT:-17474}"
+PIP_OPTS=()
+[ -n "${PIP_CACHE_DIR:-}" ] || PIP_OPTS=(--no-cache-dir)
+
+say_step() { printf '\n== %s\n' "$1"; }
+fail() { printf '\nSTOPPED: %s\n' "$1" >&2; exit 1; }
+free_mb() { df -m "$1" | awk 'NR==2 {print $4}'; }
+sha256_of() { shasum -a 256 "$1" | awk '{print $1}'; }
+
+# ---------------------------------------------------------------- what this Mac has
+say_step "Checking this Mac"
+[ "$(uname -s)" = "Darwin" ] || fail "This installer is for macOS. On other systems, install Java 21, Neo4j Community ${NEO4J_VERSION} and Ollama yourself and see the README."
+case "$(uname -m)" in
+  arm64) JAVA_ARCH="aarch64" ;;
+  x86_64) JAVA_ARCH="x64" ;;
+  *) fail "Unknown processor type: $(uname -m)" ;;
+esac
+
+PYTHON="${BANANA_PYTHON:-}"
+if [ -z "$PYTHON" ]; then
+  for candidate in python3 /usr/bin/python3; do
+    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys, venv; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+      PYTHON="$(command -v "$candidate")"; break
+    fi
+  done
+fi
+[ -n "$PYTHON" ] || fail "Python 3.9 or newer is needed and was not found. On a fresh Mac, run this once, wait for it to finish, then run install.sh again:
+    xcode-select --install"
+"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' || fail "$PYTHON is older than Python 3.9."
+echo "Python: $PYTHON ($("$PYTHON" -c 'import platform; print(platform.python_version())'))"
+echo "Processor: $(uname -m)"
+
+mkdir -p "$RUNTIME"/{downloads,logs,state}
+chmod 700 "$RUNTIME"
+echo "Runtime folder: $RUNTIME"
+FREE="$(free_mb "$RUNTIME")"
+echo "Free space there: ${FREE} MB"
+
+need_space() {
+  FREE="$(free_mb "$RUNTIME")"
+  [ "$FREE" -ge "$MIN_FREE_MB" ] || fail "Only ${FREE} MB free where $RUNTIME lives; Banana wants at least ${MIN_FREE_MB} MB. Free some space, or put the runtime on another disk with BANANA_RUNTIME=/path/to/folder."
+}
+
+# ---------------------------------------------------------------- Java
+say_step "Java ${JAVA_FEATURE}"
+if [ -x "$RUNTIME/java/bin/java" ]; then
+  echo "already here: $("$RUNTIME/java/bin/java" -version 2>&1 | head -1)"
+else
+  need_space
+  META="$(curl -fsSL "https://api.adoptium.net/v3/assets/latest/${JAVA_FEATURE}/hotspot?architecture=${JAVA_ARCH}&image_type=jre&os=mac&vendor=eclipse")" \
+    || fail "Could not reach adoptium.net to find Java. Check the internet connection and run install.sh again."
+  JAVA_LINK="$(printf '%s' "$META" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin)[0]["binary"]["package"]["link"])')"
+  JAVA_SUM="$(printf '%s' "$META" | "$PYTHON" -c 'import json,sys; print(json.load(sys.stdin)[0]["binary"]["package"]["checksum"])')"
+  JAVA_TGZ="$RUNTIME/downloads/$(basename "$JAVA_LINK" | sed 's/%2B/+/g')"
+  if [ ! -f "$JAVA_TGZ" ] || [ "$(sha256_of "$JAVA_TGZ")" != "$JAVA_SUM" ]; then
+    echo "downloading $(basename "$JAVA_TGZ") (about 50 MB)"
+    curl -fL --progress-bar -o "$JAVA_TGZ.part" "$JAVA_LINK" || fail "The Java download failed. Run install.sh again."
+    mv "$JAVA_TGZ.part" "$JAVA_TGZ"
+  fi
+  [ "$(sha256_of "$JAVA_TGZ")" = "$JAVA_SUM" ] || fail "The Java download does not match its published checksum. Delete $JAVA_TGZ and run install.sh again."
+  rm -rf "$RUNTIME/java-unpack" && mkdir -p "$RUNTIME/java-unpack"
+  tar -xzf "$JAVA_TGZ" -C "$RUNTIME/java-unpack"
+  JAVA_BIN="$(find "$RUNTIME/java-unpack" -type f -path '*/bin/java' | head -1)"
+  [ -n "$JAVA_BIN" ] || fail "The Java archive did not unpack as expected."
+  JAVA_TOP="$RUNTIME/java-unpack/$(ls "$RUNTIME/java-unpack" | head -1)"
+  rm -rf "$RUNTIME/java-${JAVA_FEATURE}" && mv "$JAVA_TOP" "$RUNTIME/java-${JAVA_FEATURE}"
+  rmdir "$RUNTIME/java-unpack" 2>/dev/null || true
+  JAVA_BIN="$(find "$RUNTIME/java-${JAVA_FEATURE}" -type f -path '*/bin/java' | head -1)"
+  ln -sfn "$(dirname "$(dirname "$JAVA_BIN")")" "$RUNTIME/java"
+  echo "installed: $("$RUNTIME/java/bin/java" -version 2>&1 | head -1)"
+fi
+
+# ---------------------------------------------------------------- Neo4j
+say_step "Neo4j Community ${NEO4J_VERSION}"
+NEO4J_DIR="$RUNTIME/neo4j-community-${NEO4J_VERSION}"
+FRESH_DB=0
+if [ -x "$NEO4J_DIR/bin/neo4j" ]; then
+  echo "already here: $NEO4J_DIR"
+else
+  need_space
+  NEO4J_TGZ="$RUNTIME/downloads/neo4j-community-${NEO4J_VERSION}-unix.tar.gz"
+  if [ ! -f "$NEO4J_TGZ" ] || [ "$(sha256_of "$NEO4J_TGZ")" != "$NEO4J_SHA256" ]; then
+    echo "downloading neo4j-community-${NEO4J_VERSION} (about 120 MB)"
+    curl -fL --progress-bar -o "$NEO4J_TGZ.part" "$NEO4J_URL" || fail "The Neo4j download failed. Run install.sh again."
+    mv "$NEO4J_TGZ.part" "$NEO4J_TGZ"
+  fi
+  [ "$(sha256_of "$NEO4J_TGZ")" = "$NEO4J_SHA256" ] || fail "The Neo4j download does not match its known checksum. Delete $NEO4J_TGZ and run install.sh again."
+  tar -xzf "$NEO4J_TGZ" -C "$RUNTIME"
+  FRESH_DB=1
+  echo "unpacked: $NEO4J_DIR"
+fi
+ln -sfn "$NEO4J_DIR" "$RUNTIME/neo4j"
+
+# ---------------------------------------------------------------- settings and password
+say_step "Settings"
+ENV_FILE="$RUNTIME/.env"
+if [ ! -f "$ENV_FILE" ]; then
+  PASSWORD="$("$PYTHON" -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  umask 077
+  sed -e "s|^BANANA_DB_PASSWORD=.*|BANANA_DB_PASSWORD=${PASSWORD}|" \
+      -e "s|^BANANA_BOLT_PORT=.*|BANANA_BOLT_PORT=${BOLT_PORT}|" \
+      -e "s|^BANANA_HTTP_PORT=.*|BANANA_HTTP_PORT=${HTTP_PORT}|" \
+      "$REPO/.env.example" > "$ENV_FILE"
+  umask 022
+  echo "wrote $ENV_FILE with a new random database password"
+  NEW_PASSWORD=1
+else
+  echo "keeping the existing $ENV_FILE"
+  NEW_PASSWORD=0
+  BOLT_PORT="$(grep '^BANANA_BOLT_PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2-)"; BOLT_PORT="${BOLT_PORT:-17687}"
+  HTTP_PORT="$(grep '^BANANA_HTTP_PORT=' "$ENV_FILE" | tail -1 | cut -d= -f2-)"; HTTP_PORT="${HTTP_PORT:-17474}"
+fi
+chmod 600 "$ENV_FILE"
+
+# Neo4j's own settings: this computer only, small memory, no usage reports.
+CONF="$NEO4J_DIR/conf/neo4j.conf"
+MARK="# ---- Banana settings (written by install.sh) ----"
+if ! grep -qF "$MARK" "$CONF"; then
+  # Neo4j refuses a setting that appears twice, so its own copies of these are commented out first.
+  for KEY in server.default_listen_address server.bolt.listen_address server.http.listen_address \
+             server.https.enabled dbms.usage_report.enabled server.memory.heap.initial_size \
+             server.memory.heap.max_size server.memory.pagecache.size; do
+    sed -i '' -e "s|^${KEY}=|#${KEY}=|" "$CONF"
+  done
+  cat >> "$CONF" <<CONF_END
+
+$MARK
+server.default_listen_address=127.0.0.1
+server.bolt.listen_address=127.0.0.1:${BOLT_PORT}
+server.http.listen_address=127.0.0.1:${HTTP_PORT}
+server.https.enabled=false
+dbms.usage_report.enabled=false
+server.memory.heap.initial_size=512m
+server.memory.heap.max_size=1g
+server.memory.pagecache.size=256m
+CONF_END
+  echo "wrote Banana's settings into neo4j.conf (127.0.0.1 only, bolt ${BOLT_PORT}, http ${HTTP_PORT})"
+fi
+
+export JAVA_HOME="$RUNTIME/java"
+export NEO4J_HOME="$RUNTIME/neo4j"
+unset NEO4J_CONF || true
+if [ ! -f "$RUNTIME/state/password-set" ]; then
+  if [ -d "$NEO4J_DIR/data/databases/neo4j" ]; then
+    echo "note: a database already exists here; its password is not changed."
+  else
+    PASSWORD="$(grep '^BANANA_DB_PASSWORD=' "$ENV_FILE" | tail -1 | cut -d= -f2-)"
+    "$NEO4J_DIR/bin/neo4j-admin" dbms set-initial-password "$PASSWORD" >/dev/null \
+      || fail "Could not set the database password."
+    : > "$RUNTIME/state/password-set"
+    echo "database password set"
+  fi
+fi
+
+# ---------------------------------------------------------------- Python environment
+say_step "Python environment"
+if [ ! -x "$RUNTIME/venv/bin/python" ]; then
+  "$PYTHON" -m venv "$RUNTIME/venv" || fail "Could not make a Python environment. On a fresh Mac run: xcode-select --install"
+fi
+"$RUNTIME/venv/bin/python" -m pip install --quiet --disable-pip-version-check ${PIP_OPTS[@]+"${PIP_OPTS[@]}"} -r "$REPO/requirements.txt" \
+  || fail "Could not install the Neo4j driver with pip."
+echo "driver: $("$RUNTIME/venv/bin/python" -c 'import neo4j; print(neo4j.__version__)')"
+
+# ---------------------------------------------------------------- start and schema
+say_step "Starting the database"
+export BANANA_RUNTIME="$RUNTIME"
+"$REPO/bin/banana" db start || fail "The database did not start. Look in $NEO4J_DIR/logs/neo4j.log"
+"$REPO/bin/banana" schema
+
+# ---------------------------------------------------------------- the embedder
+say_step "The embedder (Ollama, ${EMBED_MODEL})"
+OLLAMA_OK=1
+if ! curl -fsS --max-time 5 "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
+  OLLAMA_OK=0
+  cat <<OLLAMA_END
+Ollama is not running on this Mac. Banana uses it to find notes by meaning.
+  1. Download it from https://ollama.com/download and open it once.
+  2. Then run:  ollama pull ${EMBED_MODEL}
+  3. Then run:  $REPO/bin/banana doctor
+Until then notes are still saved, and recall searches by words.
+OLLAMA_END
+elif curl -fsS --max-time 5 "$OLLAMA_URL/api/tags" | "$PYTHON" -c "
+import json, sys
+names = [m.get('name', '') for m in json.load(sys.stdin).get('models', [])]
+sys.exit(0 if any(n == '${EMBED_MODEL}' or n.split(':')[0] == '${EMBED_MODEL}' for n in names) else 1)"; then
+  echo "Ollama is running and has ${EMBED_MODEL}"
+else
+  need_space
+  echo "Ollama is running; fetching ${EMBED_MODEL} (about 270 MB)"
+  curl -fsS -X POST "$OLLAMA_URL/api/pull" -d "{\"model\": \"${EMBED_MODEL}\", \"stream\": false}" >/dev/null \
+    || { OLLAMA_OK=0; echo "The pull did not finish. Run: ollama pull ${EMBED_MODEL}"; }
+fi
+
+# ---------------------------------------------------------------- the check
+say_step "Doctor"
+if "$REPO/bin/banana" doctor; then
+  cat <<DONE_END
+
+Banana is installed. Next:
+  $REPO/bin/banana init ~/banana-home     (choose any folder; it asks three questions)
+  cd ~/banana-home && claude
+DONE_END
+else
+  [ "$OLLAMA_OK" = "1" ] || exit 2
+  exit 1
+fi

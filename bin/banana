@@ -1,0 +1,21 @@
+#!/bin/bash
+# The banana command. Runs the Python package in this repo with the Python that install.sh
+# put in the runtime folder (BANANA_RUNTIME, default ~/.banana).
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  case "$SOURCE" in /*) ;; *) SOURCE="$DIR/$SOURCE" ;; esac
+done
+REPO="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
+export BANANA_RUNTIME="${BANANA_RUNTIME:-$HOME/.banana}"
+PY="$BANANA_RUNTIME/venv/bin/python"
+if [ ! -x "$PY" ]; then
+  # A hook must never break the session, so it leaves quietly.
+  [ "$1" = "hook" ] && exit 0
+  echo "Banana is not installed yet (nothing at $PY). Run: $REPO/install.sh" >&2
+  exit 1
+fi
+export PYTHONPATH="$REPO${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONDONTWRITEBYTECODE=1
+exec "$PY" -m banana "$@"
