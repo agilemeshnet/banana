@@ -26,7 +26,7 @@ OLLAMA_URL="${BANANA_OLLAMA_URL:-http://127.0.0.1:11434}"
 MIN_FREE_MB=1500
 # The 4D layer's two outside pieces, each pinned to one commit of its public repo (both MIT).
 ENGINE_COMMIT="3ab53ddb7876dce933fb9429ad4ab5985fec0687"
-VISTA_COMMIT="d78a0c8efe85eaf77e1723a71b48ff7aaa82daf4"
+VISTA_COMMIT="edc02d5fc3040f7e998bd4e1e008fa997ee1781c"     # public; its mint_buckets.py matches the checksum below
 VISTA_RAW="https://raw.githubusercontent.com/agilemeshnet/vista/${VISTA_COMMIT}"
 VISTA_MINT_SHA256="864dcdd4478a5da3aca30e766720cf82adbd6101ee239d05488cb07bac19685a"
 # A standalone Python, fetched only when this Mac's own is older than 3.10 (Apple's is 3.9). It is
